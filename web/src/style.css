@@ -1,0 +1,15 @@
+html, body, #app { margin: 0; height: 100%; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.page { padding: 20px 24px; }
+.toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+.toolbar .grow { flex: 1; }
+.muted { opacity: .65; }
+.bar { height: 6px; border-radius: 3px; background: rgba(128,128,128,.2); overflow: hidden; }
+.bar > i { display: block; height: 100%; border-radius: 3px; }
+.fullscreen { position: fixed; inset: 0; background: #000; display: flex; flex-direction: column; }
+.fs-top { height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: #1b1d22; color: #ddd; font-size: 13px; flex: none; }
+.fs-top .grow { flex: 1; }
+.fs-body { flex: 1; position: relative; overflow: hidden; }
+pre.out { white-space: pre-wrap; word-break: break-all; max-height: 360px; overflow: auto; margin: 0; font-size: 12px; }
+#app > .n-config-provider, #app > div { height: 100%; }

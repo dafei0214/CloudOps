@@ -1,0 +1,47 @@
+# CloudOps single-host deployment (design doc §3).
+# 1. cp deploy/.env.example .env  and edit it
+# 2. docker compose up -d
+# 3. docker compose logs server | grep "initial admin"   (if no admin password was set)
+services:
+  server:
+    build: .
+    image: cloudops:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      CLOUDOPS_GUACD: guacd:4822
+      CLOUDOPS_GUACD_RECORD_DIR: /data/recordings
+    volumes:
+      - cloudops-data:/data
+    ports:
+      - "127.0.0.1:8080:8080"   # exposed publicly through caddy
+    depends_on: [guacd]
+
+  guacd:
+    image: guacamole/guacd:1.6.0
+    restart: unless-stopped
+    user: "1000"
+    volumes:
+      - cloudops-data:/data      # RDP session recordings land in /data/recordings
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    env_file: .env
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [server]
+
+  # Optional: switch to PostgreSQL by setting CLOUDOPS_DB_DRIVER=postgres in .env
+  # postgres:
+  #   image: postgres:16-alpine
+  #   restart: unless-stopped
+  #   environment: { POSTGRES_DB: cloudops, POSTGRES_USER: cloudops, POSTGRES_PASSWORD: change-me }
+  #   volumes: [pg-data:/var/lib/postgresql/data]
+
+volumes:
+  cloudops-data:
+  caddy-data:
+  # pg-data:

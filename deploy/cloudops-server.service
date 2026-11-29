@@ -1,0 +1,20 @@
+# Bare-metal alternative to Docker: copy dist/cloudops-server to /opt/cloudops,
+# dist/agents to /opt/cloudops/data/agents, then:
+#   systemctl enable --now cloudops-server
+[Unit]
+Description=CloudOps Server
+After=network-online.target
+
+[Service]
+User=cloudops
+WorkingDirectory=/opt/cloudops
+EnvironmentFile=/opt/cloudops/.env
+Environment=CLOUDOPS_DATA_DIR=/opt/cloudops/data
+ExecStart=/opt/cloudops/cloudops-server
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

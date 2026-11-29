@@ -1,0 +1,91 @@
+<template>
+  <div class="page">
+    <n-tabs type="line" animated>
+      <n-tab-pane name="events" tab="告警事件">
+        <div class="toolbar"><n-radio-group v-model:value="st" size="small" @update:value="loadEvents"><n-radio-button value="">全部</n-radio-button><n-radio-button value="firing">告警中</n-radio-button><n-radio-button value="resolved">已恢复</n-radio-button></n-radio-group></div>
+        <n-data-table :columns="evCols" :data="events" size="small" :pagination="{ pageSize: 30 }" />
+      </n-tab-pane>
+      <n-tab-pane name="rules" tab="告警规则">
+        <div class="toolbar"><div class="grow" /><n-button v-if="auth.isAdmin" type="primary" size="small" @click="editRule({})">新建规则</n-button></div>
+        <n-data-table :columns="ruleCols" :data="rules" size="small" />
+      </n-tab-pane>
+      <n-tab-pane v-if="auth.isAdmin" name="channels" tab="通知渠道">
+        <div class="toolbar"><div class="grow" /><n-button type="primary" size="small" @click="editCh({})">添加渠道</n-button></div>
+        <n-data-table :columns="chCols" :data="channels" size="small" />
+      </n-tab-pane>
+    </n-tabs>
+
+    <n-modal v-model:show="ruleDlg" preset="card" title="告警规则" style="width:560px">
+      <n-form label-placement="left" label-width="90">
+        <n-form-item label="名称"><n-input v-model:value="rule.name" /></n-form-item>
+        <n-form-item label="指标"><n-select v-model:value="rule.metric" :options="metricOpts" /></n-form-item>
+        <n-form-item label="条件"><n-select v-model:value="rule.op" :options="[{label:'大于',value:'>'},{label:'小于',value:'<'}]" style="width:100px" /><n-input-number v-model:value="rule.threshold" style="margin-left:8px;width:140px" /><span class="muted" style="margin-left:8px">{{ unit }}</span></n-form-item>
+        <n-form-item label="持续"><n-input-number v-model:value="rule.duration" :min="0" style="width:140px" /><span class="muted" style="margin-left:8px">秒后触发</span></n-form-item>
+        <n-form-item label="范围"><n-select v-model:value="ruleServers" :options="serverOpts" multiple clearable placeholder="全部服务器" /></n-form-item>
+        <n-form-item label="通知"><n-select v-model:value="ruleChannels" :options="chOpts" multiple clearable placeholder="全部启用的渠道" /></n-form-item>
+        <n-form-item label="启用"><n-switch v-model:value="rule.enabled" /></n-form-item>
+      </n-form>
+      <template #footer><div style="text-align:right"><n-button type="primary" @click="saveRule">保存</n-button></div></template>
+    </n-modal>
+    <n-modal v-model:show="chDlg" preset="card" title="通知渠道" style="width:560px">
+      <n-form label-placement="left" label-width="90">
+        <n-form-item label="名称"><n-input v-model:value="ch.name" /></n-form-item>
+        <n-form-item label="类型"><n-select v-model:value="ch.type" :options="[{label:'企业微信机器人',value:'wecom'},{label:'钉钉机器人',value:'dingtalk'},{label:'飞书机器人',value:'feishu'},{label:'通用 Webhook',value:'webhook'}]" /></n-form-item>
+        <n-form-item label="Webhook"><n-input v-model:value="ch.url" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." /></n-form-item>
+        <n-form-item label="启用"><n-switch v-model:value="ch.enabled" /></n-form-item>
+      </n-form>
+      <n-alert type="info" :bordered="false">钉钉机器人若开启「自定义关键词」，请把关键词设为「告警」或「CloudOps」。</n-alert>
+      <template #footer><div style="text-align:right"><n-button type="primary" @click="saveCh">保存</n-button></div></template>
+    </n-modal>
+  </div>
+</template>
+<script setup lang="ts">
+import { computed, h, onMounted, ref } from 'vue'
+import { NTabs, NTabPane, NDataTable, NButton, NModal, NForm, NFormItem, NInput, NInputNumber, NSelect, NSwitch, NTag, NSpace, NRadioGroup, NRadioButton, NAlert, NPopconfirm, useMessage } from 'naive-ui'
+import { get, post, put, del, fmtTime } from '../api/http'
+import { useAuth } from '../store'
+const auth = useAuth(), msg = useMessage()
+const events = ref<any[]>([]), rules = ref<any[]>([]), channels = ref<any[]>([]), servers = ref<any[]>([]), st = ref('')
+const ruleDlg = ref(false), rule = ref<any>({}), ruleServers = ref<number[]>([]), ruleChannels = ref<number[]>([])
+const chDlg = ref(false), ch = ref<any>({})
+const metricOpts = [{ label: 'CPU 使用率', value: 'cpu' }, { label: '内存使用率', value: 'mem' }, { label: '磁盘使用率（最高分区）', value: 'disk' }, { label: '1 分钟负载', value: 'load1' }, { label: '离线时长', value: 'offline' }, { label: '距到期天数', value: 'expire_days' }]
+const mname = (m: string) => metricOpts.find(x => x.value === m)?.label || m
+const unit = computed(() => ({ cpu: '%', mem: '%', disk: '%', offline: '分钟', expire_days: '天', load1: '' } as any)[rule.value.metric] ?? '')
+const serverOpts = computed(() => servers.value.map(s => ({ label: s.name, value: s.id })))
+const chOpts = computed(() => channels.value.map(c => ({ label: c.name, value: c.id })))
+const ids = (s: string) => (s || '').split(',').filter(Boolean).map(Number)
+async function loadEvents() { events.value = await get('/api/alert-events' + (st.value ? '?status=' + st.value : '')) }
+async function load() {
+  const p: Promise<any>[] = [get('/api/alert-rules'), get('/api/servers')]
+  if (auth.isAdmin) p.push(get('/api/notify-channels'))
+  const [r, s, c] = await Promise.all(p); rules.value = r; servers.value = s; channels.value = c || []
+  loadEvents()
+}
+onMounted(load)
+function editRule(r: any) { rule.value = { metric: 'cpu', op: '>', threshold: 90, duration: 300, enabled: true, ...r }; ruleServers.value = ids(r.server_ids); ruleChannels.value = ids(r.channel_ids); ruleDlg.value = true }
+async function saveRule() {
+  const b = { ...rule.value, server_ids: ruleServers.value.join(','), channel_ids: ruleChannels.value.join(',') }
+  try { b.id ? await put('/api/alert-rules/' + b.id, b) : await post('/api/alert-rules', b); ruleDlg.value = false; load() } catch (e: any) { msg.error(e.message) }
+}
+function editCh(c: any) { ch.value = { type: 'wecom', enabled: true, ...c }; chDlg.value = true }
+async function saveCh() { try { ch.value.id ? await put('/api/notify-channels/' + ch.value.id, ch.value) : await post('/api/notify-channels', ch.value); chDlg.value = false; load() } catch (e: any) { msg.error(e.message) } }
+async function testCh(c: any) { try { await post(`/api/notify-channels/${c.id}/test`); msg.success('已发送测试消息') } catch (e: any) { msg.error(e.message) } }
+const evCols = [
+  { title: '状态', key: 's', width: 80, render: (r: any) => h(NTag, { size: 'small', bordered: false, type: r.status === 'firing' ? 'error' : 'success' }, () => r.status === 'firing' ? '告警中' : '已恢复') },
+  { title: '服务器', key: 'server_name', width: 160 }, { title: '规则', key: 'rule_name', width: 140 }, { title: '内容', key: 'message' },
+  { title: '触发时间', key: 't', width: 170, render: (r: any) => fmtTime(r.created_at) }, { title: '恢复时间', key: 'rt', width: 170, render: (r: any) => fmtTime(r.resolved_at) },
+]
+const ruleCols = [
+  { title: '启用', key: 'e', width: 70, render: (r: any) => h(NTag, { size: 'small', bordered: false, type: r.enabled ? 'success' : 'default' }, () => r.enabled ? '启用' : '停用') },
+  { title: '名称', key: 'name' }, { title: '条件', key: 'c', render: (r: any) => `${mname(r.metric)} ${r.op} ${r.threshold}${r.duration ? `，持续 ${r.duration}s` : ''}` },
+  { title: '范围', key: 'sc', render: (r: any) => r.server_ids ? `${ids(r.server_ids).length} 台` : '全部' },
+  { title: '操作', key: 'a', width: 140, render: (r: any) => auth.isAdmin ? h(NSpace, { size: 4 }, () => [h(NButton, { size: 'tiny', quaternary: true, onClick: () => editRule(r) }, () => '编辑'),
+    h(NPopconfirm, { onPositiveClick: async () => { await del('/api/alert-rules/' + r.id); load() } }, { trigger: () => h(NButton, { size: 'tiny', quaternary: true, type: 'error' }, () => '删除'), default: () => '确认删除？' })]) : null },
+]
+const chCols = [
+  { title: '名称', key: 'name' }, { title: '类型', key: 'type', width: 100 }, { title: 'Webhook', key: 'url', ellipsis: { tooltip: true as const } },
+  { title: '启用', key: 'e', width: 70, render: (r: any) => r.enabled ? '是' : '否' },
+  { title: '操作', key: 'a', width: 180, render: (r: any) => h(NSpace, { size: 4 }, () => [h(NButton, { size: 'tiny', secondary: true, onClick: () => testCh(r) }, () => '测试'), h(NButton, { size: 'tiny', quaternary: true, onClick: () => editCh(r) }, () => '编辑'),
+    h(NPopconfirm, { onPositiveClick: async () => { await del('/api/notify-channels/' + r.id); load() } }, { trigger: () => h(NButton, { size: 'tiny', quaternary: true, type: 'error' }, () => '删除'), default: () => '确认删除？' })]) },
+]
+</script>

@@ -1,0 +1,8 @@
+# Automatic HTTPS for the console. Set CLOUDOPS_DOMAIN in .env (e.g. ops.example.com).
+{$CLOUDOPS_DOMAIN} {
+	encode gzip
+	reverse_proxy server:8080
+	# Optional: restrict the console to office / VPN IPs
+	# @blocked not remote_ip 1.2.3.4/32 10.0.0.0/8
+	# respond @blocked 403
+}

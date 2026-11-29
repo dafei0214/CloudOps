@@ -1,0 +1,12 @@
+node_modules/
+dist/
+server/web/dist/*
+!server/web/dist/.keep
+data/
+.env
+*.db
+*.key
+*.secret
+.DS_Store
+.idea/
+.vscode/

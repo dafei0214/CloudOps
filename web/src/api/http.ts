@@ -1,0 +1,65 @@
+// Thin fetch wrapper: JSON in/out, bearer token, step-up (428) handling.
+import { useAuth } from '../store'
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, msg: string) { super(msg); this.status = status }
+}
+
+type StepUpHandler = () => Promise<boolean>
+let stepUpHandler: StepUpHandler | null = null
+export function onStepUp(h: StepUpHandler) { stepUpHandler = h }
+
+export async function api<T = any>(method: string, url: string, body?: any, retry = true): Promise<T> {
+  const auth = useAuth()
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(auth.token ? { Authorization: 'Bearer ' + auth.token } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (res.status === 401 && !url.endsWith('/api/login')) {
+    auth.logout()
+    location.hash = '#/login'
+    throw new ApiError(401, '会话已过期，请重新登录')
+  }
+  // 428 = this action needs a fresh MFA/password re-verification
+  if (res.status === 428 && retry && stepUpHandler) {
+    if (await stepUpHandler()) return api(method, url, body, false)
+    throw new ApiError(428, '已取消二次验证')
+  }
+  const text = await res.text()
+  const data = text ? JSON.parse(text) : null
+  if (!res.ok) throw new ApiError(res.status, data?.error || res.statusText)
+  return data as T
+}
+
+export const get = <T = any>(u: string) => api<T>('GET', u)
+export const post = <T = any>(u: string, b?: any) => api<T>('POST', u, b ?? {})
+export const put = <T = any>(u: string, b?: any) => api<T>('PUT', u, b ?? {})
+export const del = <T = any>(u: string) => api<T>('DELETE', u)
+
+export function wsURL(path: string) {
+  return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + path
+}
+
+export function fmtBytes(n: number, perSec = false) {
+  if (!n && n !== 0) return '-'
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']
+  let i = 0
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++ }
+  return (n >= 100 || i === 0 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i] + (perSec ? '/s' : '')
+}
+
+export function fmtUptime(s: number) {
+  if (!s) return '-'
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60)
+  return d > 0 ? `${d}天${h}小时` : h > 0 ? `${h}小时${m}分` : `${m}分`
+}
+
+export function fmtTime(t?: string | null) {
+  if (!t) return '-'
+  const d = new Date(t)
+  if (d.getFullYear() < 2000) return '-'
+  const p = (x: number) => String(x).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
