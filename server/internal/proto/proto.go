@@ -32,6 +32,7 @@ const (
 	TypeDesktopOpen = "desktop_open" // server -> agent: start streaming to a relay URL
 	TypeDesktopStop = "desktop_stop" // server -> agent
 	TypeSetPassword = "set_password" // server -> agent: rotate a local account password
+	TypeTunnelOpen  = "tunnel_open"  // server -> agent: open a TCP tunnel to a local port
 	TypeError       = "error"
 )
 
@@ -151,6 +152,15 @@ type DesktopInput struct {
 	Text string  `json:"text,omitempty"`
 	FPS  int     `json:"fps,omitempty"`
 	Q    int     `json:"q,omitempty"`
+}
+
+// TunnelOpen asks the agent to connect 127.0.0.1:Port and bridge it to the
+// platform over a WebSocket (RelayURL). Used for SSH / RDP so managed hosts
+// need no inbound port. Only loopback targets are allowed.
+type TunnelOpen struct {
+	ID       string `json:"id"`
+	Port     int    `json:"port"`
+	RelayURL string `json:"relay_url"`
 }
 
 type SetPassword struct {

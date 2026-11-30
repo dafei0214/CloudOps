@@ -14,6 +14,13 @@
         <n-form-item-gi label="到期日"><n-date-picker v-model:value="expire" type="date" clearable style="width:100%" /></n-form-item-gi>
         <n-form-item-gi label="分组"><n-select v-model:value="model.group_id" :options="groupOpts" clearable /></n-form-item-gi>
         <n-form-item-gi label="负责人"><n-input v-model:value="model.owner" /></n-form-item-gi>
+        <n-form-item-gi label="连接方式" :span="2">
+          <n-select v-model:value="model.connect_via" :options="viaOpts" />
+        </n-form-item-gi>
+        <n-form-item-gi v-if="model.id" label="SSH 指纹" :span="2">
+          <span class="mono" style="font-size:12px;flex:1;word-break:break-all">{{ model.ssh_host_key || '尚未记录（首次 SSH 连接时自动记录）' }}</span>
+          <n-button v-if="model.ssh_host_key" size="small" style="margin-left:8px" @click="model.ssh_host_key = ''">清除（服务器重装后）</n-button>
+        </n-form-item-gi>
         <n-form-item-gi label="标签" :span="2"><n-input v-model:value="model.tags" placeholder="逗号分隔，如 prod,web" /></n-form-item-gi>
         <n-form-item-gi label="备注" :span="2"><n-input v-model:value="model.remark" type="textarea" :rows="2" /></n-form-item-gi>
       </n-grid>
@@ -34,10 +41,15 @@ const model = ref<any>({})
 const expire = ref<number | null>(null)
 watch(() => props.show, v => {
   if (!v) return
-  model.value = { os_type: 'linux', ssh_port: 22, rdp_port: 3389, group_id: null, ...(props.server || {}) }
+  model.value = { os_type: 'linux', ssh_port: 22, rdp_port: 3389, group_id: null, connect_via: '', ...(props.server || {}) }
   if (!model.value.group_id) model.value.group_id = null
   expire.value = model.value.expire_at ? new Date(model.value.expire_at).getTime() : null
 })
+const viaOpts = [
+  { label: '自动：Agent 在线时经 Agent 隧道，否则直连 IP（推荐）', value: '' },
+  { label: '仅经 Agent 隧道（被管机无需开放 22/3389）', value: 'agent' },
+  { label: '直连 IP（平台直接连 SSH/RDP 端口）', value: 'direct' },
+]
 const vendors = ['阿里云', '腾讯云', '华为云', 'AWS', 'Azure', '百度云', '火山引擎', '自建'].map(v => ({ label: v, value: v }))
 const groupOpts = computed(() => props.groups.map(g => ({ label: g.name, value: g.id })))
 async function save() {

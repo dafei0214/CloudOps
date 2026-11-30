@@ -7,6 +7,10 @@
         <n-button type="primary" @click="changePw">保存</n-button>
       </n-form>
     </n-card>
+    <n-card title="登录会话" size="small" style="margin-top:14px">
+      <span class="muted">怀疑账号泄露时，可让该账号在所有浏览器和设备上的登录立即失效。</span>
+      <n-popconfirm @positive-click="logoutAll"><template #trigger><n-button type="warning" secondary style="margin-left:12px">退出所有设备</n-button></template>确认让所有设备上的登录失效？</n-popconfirm>
+    </n-card>
     <n-card title="两步验证（MFA / TOTP）" size="small" style="margin-top:14px">
       <template v-if="auth.user?.mfa_enabled"><n-tag type="success" :bordered="false">已开启</n-tag><span class="muted" style="margin-left:8px">登录与高危操作需要动态口令。丢失设备请联系管理员重置。</span></template>
       <template v-else>
@@ -27,12 +31,16 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import QRCode from 'qrcode'
-import { NCard, NForm, NFormItem, NInput, NButton, NTag, useMessage } from 'naive-ui'
+import { NCard, NForm, NFormItem, NInput, NButton, NTag, NPopconfirm, useMessage } from 'naive-ui'
 import { post, get } from '../api/http'
+import { useRouter } from 'vue-router'
 import { useAuth } from '../store'
-const auth = useAuth(), msg = useMessage()
+const auth = useAuth(), msg = useMessage(), router = useRouter()
 const pw = reactive({ old: '', new: '' }), setup = ref<any>(null), qr = ref(''), otp = ref('')
-async function changePw() { try { await post('/api/me/password', pw); msg.success('密码已修改'); pw.old = pw.new = '' } catch (e: any) { msg.error(e.message) } }
+async function changePw() {
+  try { const r = await post('/api/me/password', pw); auth.set(r.token); msg.success('密码已修改，其他设备上的登录已失效'); pw.old = pw.new = '' } catch (e: any) { msg.error(e.message) }
+}
+async function logoutAll() { await post('/api/me/logout-all'); auth.logout(); router.push('/login') }
 async function startMfa() { setup.value = await post('/api/me/mfa/setup'); qr.value = await QRCode.toDataURL(setup.value.url, { margin: 1, width: 180 }) }
 async function enableMfa() {
   try { await post('/api/me/mfa/enable', { otp: otp.value }); const r = await get('/api/me'); auth.set(auth.token, r.user); setup.value = null; msg.success('MFA 已开启') } catch (e: any) { msg.error(e.message) }

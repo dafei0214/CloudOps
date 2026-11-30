@@ -16,13 +16,14 @@
 | §4.3 资产管理、Agent 一键安装 | `api/h_servers.go`、`api/h_agent.go`（`/install.sh`、`/install.ps1`） | 已实现 |
 | §4.4 账号保险箱（信封加密、二次验证、改密） | `internal/vault`、`api/h_vault.go`、`views/Vault.vue` | 已实现 |
 | §5.1 宝塔一键免登录（临时访问授权） | `internal/gateway/bt.go`、`api/h_connect.go#connectApp` | 已实现，接口路径需按面板版本确认 |
-| §5.2 Web SSH（ticket、命令审计、高危拦截、录像） | `internal/gateway/ssh.go`、`views/Terminal.vue`、`views/Replay.vue` | 已实现 |
+| §5.2 Web SSH（ticket、命令审计、高危拦截、录像） | `internal/gateway/ssh.go`、`views/Terminal.vue`、`views/Replay.vue` | 已实现，含主机指纹 TOFU |
+| §5.2 经 Agent 反向隧道访问 SSH / RDP | `internal/api/tunnel.go`、`internal/agent/tunnel.go` | 已实现（v0.2） |
 | §5.3 Web RDP（guacd） | `internal/gateway/guac.go`、`views/Rdp.vue` | 已实现 |
 | §6.2 Windows 被控端 Agent（服务 + 会话内助手、采集、输入注入） | `internal/agent/desktop_windows.go`、`platform_windows.go` | 已实现（GDI + JPEG，见差异） |
 | §6.3 Tauri 运维控制台客户端 | — | 未开发（设计中为可选） |
 | §4.7 告警中心 | `internal/alert`、`views/Alerts.vue` | 已实现（拨测未做） |
 | §4.8 审计、RBAC、MFA | `api/h_auth.go`、`api/h_connect.go`、`views/Audit.vue`、`views/Users.vue` | 已实现 |
-| §8 安全设计 | 登录锁定、MFA、step-up、ticket 单次有效、凭据不出服务端、审计 | 已实现（mTLS、主密钥外置 KMS 待做） |
+| §8 安全设计 | 登录锁定 + IP 限速、MFA、step-up、令牌吊销、ticket 单次有效、凭据不出服务端、CSP、审计 | 已实现（mTLS、主密钥外置 KMS 待做） |
 
 ## v0.1 与设计的差异
 

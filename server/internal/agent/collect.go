@@ -133,13 +133,7 @@ func (c *Collector) Collect() *proto.Metrics {
 		c.lastDisk = io
 	}
 	c.lastTS = now
-	if conns, err := gnet.Connections("tcp"); err == nil {
-		for _, cn := range conns {
-			if cn.Status == "ESTABLISHED" {
-				m.TCPConn++
-			}
-		}
-	}
+	m.TCPConn = tcpEstablished()
 	if up, err := host.Uptime(); err == nil {
 		m.Uptime = up
 	}
@@ -152,12 +146,13 @@ func (c *Collector) Collect() *proto.Metrics {
 func (c *Collector) topProcs() ([]proto.Proc, int) {
 	c.pmu.Lock()
 	defer c.pmu.Unlock()
+	pids, _ := process.Pids() // cheap: count only
+	count := len(pids)
+	if time.Since(c.procTS) < 15*time.Second && c.procs != nil {
+		return c.procs, count
+	}
 	ps, err := process.Processes()
 	if err != nil {
-		return c.procs, 0
-	}
-	count := len(ps)
-	if time.Since(c.procTS) < 15*time.Second && c.procs != nil {
 		return c.procs, count
 	}
 	c.procTS = time.Now()
@@ -200,6 +195,27 @@ func (c *Collector) serviceStates() []proto.ServiceState {
 	c.svcTS = time.Now()
 	c.svc = queryServices(c.services)
 	return c.svc
+}
+
+// tcpEstablished counts established TCP connections. On Linux it reads the
+// kernel counter (/proc/net/snmp CurrEstab), which is O(1); enumerating
+// connections walks every process's file descriptors and is expensive on
+// busy hosts. Elsewhere (Windows: GetExtendedTcpTable) enumeration is cheap.
+func tcpEstablished() int {
+	if pc, err := gnet.ProtoCounters([]string{"tcp"}); err == nil && len(pc) > 0 {
+		if v, ok := pc[0].Stats["CurrEstab"]; ok {
+			return int(v)
+		}
+	}
+	n := 0
+	if conns, err := gnet.ConnectionsWithoutUids("tcp"); err == nil {
+		for _, cn := range conns {
+			if cn.Status == "ESTABLISHED" {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 func round1(f float64) float64 { return float64(int(f*10+0.5)) / 10 }

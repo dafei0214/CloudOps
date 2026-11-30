@@ -159,13 +159,11 @@ func (a *API) testCredential(w http.ResponseWriter, r *http.Request, c *auth.Cla
 			fail(w, 400, "凭据未关联服务器")
 			return
 		}
-		t := gateway.SSHTarget{Host: a.serverHost(&s), Port: s.SSHPort, Username: cr.Username}
-		if cr.Kind == model.CredSSHKey {
-			t.PrivateKey, t.Passphrase = sec, pass
-		} else {
-			t.Password = sec
+		t, err := a.sshTarget(&s, &cr, sec, pass)
+		if err == nil {
+			err = gateway.TestSSH(t)
 		}
-		if err := gateway.TestSSH(t); err != nil {
+		if err != nil {
 			fail(w, 502, "SSH 登录失败："+err.Error())
 			return
 		}

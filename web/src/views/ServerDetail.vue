@@ -27,6 +27,8 @@
             <n-descriptions-item label="负责人">{{ s.owner || '-' }}</n-descriptions-item>
             <n-descriptions-item label="运行时长">{{ fmtUptime(m?.uptime) }}</n-descriptions-item>
             <n-descriptions-item label="Agent">{{ s.agent_version || '未安装' }}</n-descriptions-item>
+            <n-descriptions-item label="连接方式">{{ ({ agent: '仅经 Agent 隧道', direct: '直连 IP' } as any)[s.connect_via] || '自动（Agent 在线时走隧道）' }}</n-descriptions-item>
+            <n-descriptions-item label="SSH 指纹"><span class="mono" style="font-size:11px;word-break:break-all">{{ s.ssh_host_key || '首次连接时记录' }}</span></n-descriptions-item>
             <n-descriptions-item label="最后在线">{{ live.online ? '现在' : fmtTime(s.last_seen_at) }}</n-descriptions-item>
           </n-descriptions>
         </n-card>
@@ -103,7 +105,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { usePolling } from '../api/poll'
 import { useRoute } from 'vue-router'
 import { NGrid, NGi, NCard, NTag, NButton, NDescriptions, NDescriptionsItem, NRadioGroup, NRadioButton, NTable, NSpace, NEmpty, NInput, useMessage } from 'naive-ui'
 import Chart from '../components/Chart.vue'
@@ -117,7 +120,6 @@ const id = Number(route.params.id)
 const s = ref<any>(null), live = ref<any>({}), apps = ref<any[]>([]), creds = ref<any[]>([])
 const points = ref<any[]>([]), range = ref('live')
 const cmd = ref(''), out = ref(''), running = ref(false)
-let timer: any
 
 const m = computed(() => live.value?.metrics)
 async function load() {
@@ -130,8 +132,8 @@ async function loadMetrics() {
   try { points.value = (await get(`/api/servers/${id}/metrics?range=${range.value}`)).points || [] } catch {}
 }
 watch(range, loadMetrics)
-onMounted(() => { load(); loadMetrics(); timer = setInterval(() => { load(); if (range.value === 'live') loadMetrics() }, 5000) })
-onUnmounted(() => clearInterval(timer))
+let first = true
+usePolling(() => { load(); if (first || range.value === 'live') loadMetrics(); first = false }, 5000)
 
 const ts = (p: any) => range.value === 'live' ? p.ts * 1000 : new Date(p.ts).getTime()
 const usageSeries = computed(() => {

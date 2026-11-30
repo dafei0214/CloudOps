@@ -7,10 +7,11 @@ import (
 
 	"github.com/cloudops/cloudops/internal/auth"
 	"github.com/cloudops/cloudops/internal/model"
+	"gorm.io/gorm"
 )
 
 func (a *API) issueToken(u *model.User, stepUp bool) string {
-	c := auth.Claims{UID: u.ID, User: u.Username, Role: u.Role, Exp: time.Now().Add(a.cfg.TokenTTL).Unix()}
+	c := auth.Claims{UID: u.ID, User: u.Username, Role: u.Role, Gen: u.TokenGen, Exp: time.Now().Add(a.cfg.TokenTTL).Unix()}
 	if stepUp {
 		c.StepUp = time.Now().Add(10 * time.Minute).Unix()
 	}
@@ -23,9 +24,15 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "bad request")
 		return
 	}
+	ip := clientIP(r)
+	if a.logins.Blocked(ip) {
+		fail(w, 429, "登录失败次数过多，请 10 分钟后再试")
+		return
+	}
 	var u model.User
 	if a.db.Where("username = ?", req.Username).First(&u).Error != nil {
 		time.Sleep(300 * time.Millisecond)
+		a.logins.Fail(ip)
 		a.audit(r, nil, "login_fail", req.Username, "no such user")
 		fail(w, 401, "用户名或密码错误")
 		return
@@ -47,6 +54,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 			upd["failed_logins"] = 0
 		}
 		a.db.Model(&u).Updates(upd)
+		a.logins.Fail(ip)
 		a.audit(r, &auth.Claims{UID: u.ID, User: u.Username}, "login_fail", u.Username, "bad password")
 		fail(w, 401, "用户名或密码错误")
 		return
@@ -58,11 +66,13 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		}
 		sec, _ := a.vault.DecryptSimple(u.MFASecretEnc)
 		if !auth.CheckTOTP(sec, req.OTP) {
+			a.logins.Fail(ip)
 			a.audit(r, &auth.Claims{UID: u.ID, User: u.Username}, "login_fail", u.Username, "bad otp")
 			fail(w, 401, "动态口令错误")
 			return
 		}
 	}
+	a.logins.Reset(ip)
 	now := time.Now()
 	a.db.Model(&u).Updates(map[string]any{"failed_logins": 0, "locked_until": nil, "last_login_at": &now})
 	a.audit(r, &auth.Claims{UID: u.ID, User: u.Username}, "login", u.Username, nil)
@@ -88,8 +98,17 @@ func (a *API) changePassword(w http.ResponseWriter, r *http.Request, c *auth.Cla
 		return
 	}
 	h, _ := auth.HashPassword(req.New)
-	a.db.Model(&u).Update("password_hash", h)
+	u.TokenGen++
+	a.db.Model(&u).Updates(map[string]any{"password_hash": h, "token_gen": u.TokenGen})
 	a.audit(r, c, "password_change", u.Username, nil)
+	// other sessions are revoked; this one gets a fresh token
+	ok(w, map[string]string{"token": a.issueToken(&u, false)})
+}
+
+// logoutAll revokes every session of the current user (all devices).
+func (a *API) logoutAll(w http.ResponseWriter, r *http.Request, c *auth.Claims) {
+	a.db.Model(&model.User{}).Where("id = ?", c.UID).Update("token_gen", gorm.Expr("token_gen + 1"))
+	a.audit(r, c, "logout_all", c.User, nil)
 	ok(w, map[string]bool{"ok": true})
 }
 
@@ -201,6 +220,10 @@ func (a *API) updateUser(w http.ResponseWriter, r *http.Request, c *auth.Claims)
 	if req.ResetMFA {
 		upd["mfa_enabled"] = false
 		upd["mfa_secret_enc"] = ""
+	}
+	// a password reset or disabling the account ends the user's sessions
+	if req.Password != "" || (req.Disabled && !u.Disabled) {
+		upd["token_gen"] = u.TokenGen + 1
 	}
 	if u.ID == c.UID && (req.Disabled || req.Role != model.RoleAdmin) {
 		fail(w, 400, "不能禁用自己或撤销自己的管理员角色")

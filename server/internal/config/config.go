@@ -24,6 +24,9 @@ type Config struct {
 	AdminUser      string        // bootstrap admin username
 	AdminPassword  string        // bootstrap admin password (only used on first start)
 	TURNURL        string        // optional turn:host:3478 for desktop WebRTC (phase 2)
+	TrustedProxies string        // CIDRs whose X-Forwarded-For is honoured
+	TunnelBind     string        // address the RDP tunnel listener binds (guacd connects to it)
+	TunnelHost     string        // host name guacd uses to reach this server
 }
 
 func env(k, def string) string {
@@ -59,6 +62,9 @@ func Load() *Config {
 		AdminUser:      env("CLOUDOPS_ADMIN_USER", "admin"),
 		AdminPassword:  env("CLOUDOPS_ADMIN_PASSWORD", ""),
 		TURNURL:        env("CLOUDOPS_TURN_URL", ""),
+		TrustedProxies: env("CLOUDOPS_TRUSTED_PROXIES", "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"),
+		TunnelBind:     env("CLOUDOPS_TUNNEL_BIND", "127.0.0.1"),
+		TunnelHost:     env("CLOUDOPS_TUNNEL_HOST", "127.0.0.1"),
 	}
 	return c
 }

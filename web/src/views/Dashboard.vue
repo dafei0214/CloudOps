@@ -62,7 +62,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, ref } from 'vue'
+import { usePolling } from '../api/poll'
 import { NGrid, NGi, NCard, NStatistic, NTag, NEmpty, NInput, NRadioGroup, NRadioButton, NButton } from 'naive-ui'
 import UsageBar from '../components/UsageBar.vue'
 import { get, fmtBytes, fmtTime } from '../api/http'
@@ -72,10 +73,8 @@ import { useAuth } from '../store'
 const auth = useAuth()
 const d = ref<any>({ cards: [] })
 const q = ref(''), filter = ref('all')
-let timer: any
 async function load() { try { d.value = await get('/api/dashboard') } catch {} }
-onMounted(() => { load(); timer = setInterval(load, 5000) })
-onUnmounted(() => clearInterval(timer))
+usePolling(load, 5000)
 
 const stats = computed(() => [
   { k: 't', label: '服务器总数', v: d.value.total ?? 0 },

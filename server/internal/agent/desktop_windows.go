@@ -273,29 +273,70 @@ func screenSize() (int, int) {
 	return int(w), int(h)
 }
 
-// capture grabs the primary screen as RGBA, including the mouse cursor.
-func capture(w, h int) (*image.RGBA, error) {
+// capturer grabs the primary screen as RGBA, including the mouse cursor.
+// The memory DC, bitmap and pixel buffer are reused across frames and only
+// rebuilt when the resolution or the input desktop changes.
+type capturer struct {
+	w, h int
+	desk uintptr
+	mdc  uintptr
+	bmp  uintptr
+	old  uintptr
+	img  *image.RGBA
+	hdr  bitmapInfoHeader
+}
+
+func (c *capturer) release() {
+	if c.mdc != 0 {
+		if c.old != 0 {
+			pSelectObject.Call(c.mdc, c.old)
+		}
+		pDeleteDC.Call(c.mdc)
+	}
+	if c.bmp != 0 {
+		pDeleteObject.Call(c.bmp)
+	}
+	c.mdc, c.bmp, c.old, c.w, c.h = 0, 0, 0, 0, 0
+}
+
+func (c *capturer) prepare(sdc uintptr, w, h int, desk uintptr) error {
+	if c.mdc != 0 && c.w == w && c.h == h && c.desk == desk {
+		return nil
+	}
+	c.release()
+	mdc, _, _ := pCreateCompatibleDC.Call(sdc)
+	if mdc == 0 {
+		return errors.New("CreateCompatibleDC failed")
+	}
+	bmp, _, _ := pCreateCompatibleBitmap.Call(sdc, uintptr(w), uintptr(h))
+	if bmp == 0 {
+		pDeleteDC.Call(mdc)
+		return errors.New("CreateCompatibleBitmap failed")
+	}
+	old, _, _ := pSelectObject.Call(mdc, bmp)
+	c.mdc, c.bmp, c.old, c.w, c.h, c.desk = mdc, bmp, old, w, h, desk
+	if c.img == nil || c.img.Rect.Dx() != w || c.img.Rect.Dy() != h {
+		c.img = image.NewRGBA(image.Rect(0, 0, w, h))
+	}
+	c.hdr = bitmapInfoHeader{Width: int32(w), Height: -int32(h), Planes: 1, BitCount: 32}
+	c.hdr.Size = uint32(unsafe.Sizeof(c.hdr))
+	return nil
+}
+
+// grab returns the reused frame buffer; callers must not keep it across calls.
+func (c *capturer) grab(w, h int, desk uintptr) (*image.RGBA, error) {
 	sdc, _, _ := pGetDC.Call(0)
 	if sdc == 0 {
 		return nil, errors.New("GetDC failed")
 	}
 	defer pReleaseDC.Call(0, sdc)
-	mdc, _, _ := pCreateCompatibleDC.Call(sdc)
-	if mdc == 0 {
-		return nil, errors.New("CreateCompatibleDC failed")
+	if err := c.prepare(sdc, w, h, desk); err != nil {
+		return nil, err
 	}
-	defer pDeleteDC.Call(mdc)
-	bmp, _, _ := pCreateCompatibleBitmap.Call(sdc, uintptr(w), uintptr(h))
-	if bmp == 0 {
-		return nil, errors.New("CreateCompatibleBitmap failed")
-	}
-	defer pDeleteObject.Call(bmp)
-	old, _, _ := pSelectObject.Call(mdc, bmp)
-	if r, _, _ := pBitBlt.Call(mdc, 0, 0, uintptr(w), uintptr(h), sdc, 0, 0, srcCopy|captureBlt); r == 0 {
-		pSelectObject.Call(mdc, old)
+	if r, _, _ := pBitBlt.Call(c.mdc, 0, 0, uintptr(w), uintptr(h), sdc, 0, 0, srcCopy|captureBlt); r == 0 {
+		c.release() // desktop switched under us; rebuild next frame
 		return nil, errors.New("BitBlt failed (desktop switched?)")
 	}
-	// draw cursor
 	ci := cursorInfo{}
 	ci.Size = uint32(unsafe.Sizeof(ci))
 	if r, _, _ := pGetCursorInfo.Call(uintptr(unsafe.Pointer(&ci))); r != 0 && ci.Flags&cursorShowing != 0 {
@@ -303,7 +344,7 @@ func capture(w, h int) (*image.RGBA, error) {
 		if r, _, _ := pGetIconInfo.Call(ci.Cursor, uintptr(unsafe.Pointer(&ii))); r != 0 {
 			x := ci.ScreenPos.X - int32(ii.XHotspot)
 			y := ci.ScreenPos.Y - int32(ii.YHotspot)
-			pDrawIconEx.Call(mdc, uintptr(x), uintptr(y), ci.Cursor, 0, 0, 0, 0, diNormal)
+			pDrawIconEx.Call(c.mdc, uintptr(x), uintptr(y), ci.Cursor, 0, 0, 0, 0, diNormal)
 			if ii.Mask != 0 {
 				pDeleteObject.Call(ii.Mask)
 			}
@@ -312,20 +353,18 @@ func capture(w, h int) (*image.RGBA, error) {
 			}
 		}
 	}
-	pSelectObject.Call(mdc, old)
-
-	hdr := bitmapInfoHeader{Width: int32(w), Height: -int32(h), Planes: 1, BitCount: 32}
-	hdr.Size = uint32(unsafe.Sizeof(hdr))
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	if r, _, _ := pGetDIBits.Call(sdc, bmp, 0, uintptr(h), uintptr(unsafe.Pointer(&img.Pix[0])), uintptr(unsafe.Pointer(&hdr)), dibRGBColors); r == 0 {
+	// GetDIBits needs the bitmap deselected
+	pSelectObject.Call(c.mdc, c.old)
+	r, _, _ := pGetDIBits.Call(sdc, c.bmp, 0, uintptr(h), uintptr(unsafe.Pointer(&c.img.Pix[0])), uintptr(unsafe.Pointer(&c.hdr)), dibRGBColors)
+	pSelectObject.Call(c.mdc, c.bmp)
+	if r == 0 {
 		return nil, errors.New("GetDIBits failed")
 	}
-	// BGRA -> RGBA
-	p := img.Pix
+	p := c.img.Pix // BGRA -> RGBA in place
 	for i := 0; i+3 < len(p); i += 4 {
 		p[i], p[i+2], p[i+3] = p[i+2], p[i], 255
 	}
-	return img, nil
+	return c.img, nil
 }
 
 func downscale(src *image.RGBA, scale float64) *image.RGBA {
@@ -532,6 +571,8 @@ func streamDesktop(cfg *Config, relay string, stop <-chan struct{}) error {
 
 	fps, quality, scale := 10, 60, 1.0
 	var desk uintptr
+	grabber := &capturer{}
+	defer grabber.release()
 	var lastHash uint64
 	lastSent := time.Time{}
 	var buf bytes.Buffer
@@ -566,7 +607,7 @@ func streamDesktop(cfg *Config, relay string, stop <-chan struct{}) error {
 			if w == 0 || h == 0 {
 				continue
 			}
-			img, err := capture(w, h)
+			img, err := grabber.grab(w, h, desk)
 			if err != nil {
 				continue
 			}

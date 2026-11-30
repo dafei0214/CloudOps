@@ -228,6 +228,10 @@ func (a *Agent) handle(env proto.Envelope) {
 		var p proto.SetPassword
 		_ = json.Unmarshal(env.Data, &p)
 		_ = a.send(proto.TypeExecResult, env.ID, SetPassword(p.Username, p.Password))
+	case proto.TypeTunnelOpen:
+		var t proto.TunnelOpen
+		_ = json.Unmarshal(env.Data, &t)
+		a.openTunnel(env.ID, t)
 	case proto.TypeDesktopOpen:
 		var d proto.DesktopOpen
 		_ = json.Unmarshal(env.Data, &d)

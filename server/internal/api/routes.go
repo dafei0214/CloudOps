@@ -20,6 +20,7 @@ func (a *API) routes() {
 	m.HandleFunc("POST /api/me/mfa/setup", a.authed(a.mfaSetup))
 	m.HandleFunc("POST /api/me/mfa/enable", a.authed(a.mfaEnable))
 	m.HandleFunc("POST /api/me/stepup", a.authed(a.stepUp))
+	m.HandleFunc("POST /api/me/logout-all", a.authed(a.logoutAll))
 
 	// dashboard & monitoring
 	m.HandleFunc("GET /api/dashboard", a.authed(a.dashboard, op, viewer))
@@ -75,6 +76,7 @@ func (a *API) routes() {
 	m.HandleFunc("POST /api/agent/register", a.agentRegister)
 	m.HandleFunc("GET /api/agent/ws", a.agentWS)
 	m.HandleFunc("GET /api/agent/desktop", a.agentDesktopWS)
+	m.HandleFunc("GET /api/agent/tunnel", a.agentTunnelWS)
 	m.HandleFunc("GET /api/agent/download/{file}", a.agentDownload)
 	m.HandleFunc("GET /install.sh", a.installScript)
 	m.HandleFunc("GET /install.ps1", a.installPS1)

@@ -44,6 +44,7 @@ type Claims struct {
 	User string `json:"usr"`
 	Role string `json:"rol"`
 	Exp  int64  `json:"exp"`
+	Gen  int    `json:"gen"` // must equal User.TokenGen
 	// StepUpUntil marks a recent MFA re-verification for high-risk actions.
 	StepUp int64 `json:"stp,omitempty"`
 }

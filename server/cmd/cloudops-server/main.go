@@ -2,11 +2,14 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/cloudops/cloudops/internal/alert"
@@ -53,9 +56,16 @@ func main() {
 	bootstrapAdmin(db, cfg)
 	bootstrapRules(db)
 
+	// Sessions left open by a previous crash or restart are closed now.
+	now := time.Now()
+	if n := db.Model(&model.Session{}).Where("ended_at IS NULL").Update("ended_at", &now).RowsAffected; n > 0 {
+		log.Printf("closed %d session(s) left open by the previous run", n)
+	}
+
 	h := hub.New(db)
 	go alert.New(db, h).Run()
 	go func() {
+		h.Prune(cfg.MetricKeepDays)
 		for range time.Tick(6 * time.Hour) {
 			h.Prune(cfg.MetricKeepDays)
 		}
@@ -64,7 +74,21 @@ func main() {
 	a := api.New(cfg, db, v, auth.NewSigner(secret), h, web.FS())
 	log.Printf("CloudOps server listening on %s (public URL %s)", cfg.Listen, cfg.PublicURL)
 	srv := &http.Server{Addr: cfg.Listen, Handler: a.Handler(), ReadHeaderTimeout: 15 * time.Second}
-	log.Fatal(srv.ListenAndServe())
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatal(err)
+		}
+	}()
+	// graceful shutdown: stop accepting, let short API calls finish
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	<-stop
+	log.Printf("shutting down...")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(ctx)
+	end := time.Now()
+	db.Model(&model.Session{}).Where("ended_at IS NULL").Update("ended_at", &end)
 }
 
 func loadOrCreate(path string) string {

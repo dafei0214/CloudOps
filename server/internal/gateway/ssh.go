@@ -5,6 +5,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -24,6 +25,31 @@ type SSHTarget struct {
 	Password   string
 	PrivateKey string
 	Passphrase string
+	// Conn, when set, is an already-open transport (e.g. the agent tunnel).
+	Conn net.Conn
+	// KnownKey is the pinned host key fingerprint ("SHA256:..."); empty means
+	// first connection: the key is accepted and reported through OnNewKey.
+	KnownKey string
+	OnNewKey func(fingerprint string)
+}
+
+// ErrHostKeyChanged means the server presented a different key than the pinned one.
+var ErrHostKeyChanged = errors.New("主机指纹与记录不一致，可能遭遇中间人攻击或服务器已重装；如确认无误，请在服务器编辑页清除指纹后重试")
+
+func (t SSHTarget) hostKeyCallback() ssh.HostKeyCallback {
+	return func(_ string, _ net.Addr, key ssh.PublicKey) error {
+		fp := ssh.FingerprintSHA256(key)
+		if t.KnownKey == "" {
+			if t.OnNewKey != nil {
+				t.OnNewKey(fp)
+			}
+			return nil
+		}
+		if fp != t.KnownKey {
+			return ErrHostKeyChanged
+		}
+		return nil
+	}
 }
 
 // CommandHook receives each submitted command line; returning false blocks it.
@@ -83,12 +109,19 @@ func dialSSH(t SSHTarget) (*ssh.Client, error) {
 			return ans, nil
 		}))
 	}
-	cfg := &ssh.ClientConfig{
-		User: t.Username, Auth: auths, Timeout: 10 * time.Second,
-		// MVP: trust-on-first-use is planned; hosts are our own inventory.
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+	cfg := &ssh.ClientConfig{User: t.Username, Auth: auths, Timeout: 10 * time.Second, HostKeyCallback: t.hostKeyCallback()}
+	addr := net.JoinHostPort(t.Host, fmt.Sprint(t.Port))
+	if t.Conn == nil {
+		return ssh.Dial("tcp", addr, cfg)
 	}
-	return ssh.Dial("tcp", net.JoinHostPort(t.Host, fmt.Sprint(t.Port)), cfg)
+	_ = t.Conn.SetDeadline(time.Now().Add(15 * time.Second))
+	c, chans, reqs, err := ssh.NewClientConn(t.Conn, addr, cfg)
+	if err != nil {
+		t.Conn.Close()
+		return nil, err
+	}
+	_ = t.Conn.SetDeadline(time.Time{})
+	return ssh.NewClient(c, chans, reqs), nil
 }
 
 // TestSSH verifies a credential can log in.
@@ -151,7 +184,11 @@ func ProxySSH(ws *websocket.Conn, t SSHTarget, recPath string, hook CommandHook)
 	}
 	notice := func(s string) { send(websocket.BinaryMessage, []byte("\r\n\x1b[33m"+s+"\x1b[0m\r\n")) }
 
-	notice(fmt.Sprintf("CloudOps: connecting %s@%s:%d ...", t.Username, t.Host, t.Port))
+	via := "direct"
+	if t.Conn != nil {
+		via = "agent tunnel"
+	}
+	notice(fmt.Sprintf("CloudOps: connecting %s@%s:%d via %s ...", t.Username, t.Host, t.Port, via))
 	client, err := dialSSH(t)
 	if err != nil {
 		notice("connect failed: " + err.Error())
@@ -196,6 +233,7 @@ func ProxySSH(ws *websocket.Conn, t SSHTarget, recPath string, hook CommandHook)
 	// backspace and Enter; history/tab completion edits are not visible
 	// here, so the log is best-effort (output is fully recorded anyway).
 	var line strings.Builder
+	esc := 0 // 0 = normal, 1 = after ESC, 2 = inside a CSI/SS3 sequence (arrow keys etc.)
 	for {
 		_, data, err := ws.ReadMessage()
 		if err != nil {
@@ -213,6 +251,24 @@ func ProxySSH(ws *websocket.Conn, t SSHTarget, recPath string, hook CommandHook)
 		case "data":
 			out := []byte{}
 			for _, r := range m.D {
+				// Skip terminal escape sequences (arrows, Home/End, F-keys) so
+				// they don't end up in the command log as "[A" / "OB" garbage.
+				if esc == 1 {
+					out = append(out, []byte(string(r))...)
+					if r == '[' || r == 'O' {
+						esc = 2
+					} else {
+						esc = 0
+					}
+					continue
+				}
+				if esc == 2 {
+					out = append(out, []byte(string(r))...)
+					if r >= 0x40 && r <= 0x7e {
+						esc = 0
+					}
+					continue
+				}
 				switch {
 				case r == '\r' || r == '\n':
 					cmd := strings.TrimSpace(line.String())
@@ -238,6 +294,7 @@ func ProxySSH(ws *websocket.Conn, t SSHTarget, recPath string, hook CommandHook)
 					line.Reset()
 					out = append(out, byte(r))
 				case r == 0x1b:
+					esc = 1
 					out = append(out, byte(r))
 				default:
 					if r >= 0x20 {

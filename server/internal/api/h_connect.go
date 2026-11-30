@@ -146,11 +146,10 @@ func (a *API) wsSSH(w http.ResponseWriter, r *http.Request) {
 	rec := filepath.Join(a.recDir(), fmt.Sprintf("ssh-%d-%d.cast", s.ID, time.Now().UnixNano()))
 	ss := a.openSession(t, s, "ssh", clientIP(r), rec)
 	defer a.closeSession(ss)
-	tgt := gateway.SSHTarget{Host: a.serverHost(s), Port: s.SSHPort, Username: cr.Username}
-	if cr.Kind == model.CredSSHKey {
-		tgt.PrivateKey, tgt.Passphrase = sec, pass
-	} else {
-		tgt.Password = sec
+	tgt, err := a.sshTarget(s, cr, sec, pass)
+	if err != nil {
+		_ = ws.WriteMessage(websocket.BinaryMessage, []byte("\r\n\x1b[31mCloudOps: "+err.Error()+"\x1b[0m\r\n"))
+		return
 	}
 	hook := func(line string) (bool, string) {
 		risk := gateway.ClassifyCommand(line)
@@ -192,10 +191,14 @@ func (a *API) wsRDP(w http.ResponseWriter, r *http.Request) {
 	if i := strings.Index(user, `\`); i > 0 {
 		domain, user = user[:i], user[i+1:]
 	}
-	err = gateway.ProxyRDP(ws, a.cfg.GuacdAddr, gateway.RDPTarget{
-		Host: a.serverHost(s), Port: s.RDPPort, Username: user, Password: sec, Domain: domain,
-		Width: width, Height: height, DPI: dpi, RecordDir: a.cfg.GuacdRecordDir, RecordName: name,
-	})
+	host, port, cleanup, err := a.rdpEndpoint(s)
+	defer cleanup()
+	if err == nil {
+		err = gateway.ProxyRDP(ws, a.cfg.GuacdAddr, gateway.RDPTarget{
+			Host: host, Port: port, Username: user, Password: sec, Domain: domain,
+			Width: width, Height: height, DPI: dpi, RecordDir: a.cfg.GuacdRecordDir, RecordName: name,
+		})
+	}
 	if err != nil {
 		log.Printf("rdp session %d: %v", ss.ID, err)
 		_ = ws.WriteMessage(websocket.TextMessage, []byte("5.error,"+strconv.Itoa(len([]rune(err.Error())))+"."+err.Error()+",3.519;"))
@@ -319,4 +322,28 @@ func (a *API) listAudit(w http.ResponseWriter, r *http.Request, c *auth.Claims) 
 	}
 	q.Find(&list)
 	ok(w, list)
+}
+
+// sshTarget builds the SSH target for a server: transport (agent tunnel or
+// direct), credential, and host-key pinning (first key seen is stored).
+func (a *API) sshTarget(s *model.Server, cr *model.Credential, sec, pass string) (gateway.SSHTarget, error) {
+	t := gateway.SSHTarget{Host: a.serverHost(s), Port: s.SSHPort, Username: cr.Username, KnownKey: s.SSHHostKey}
+	if cr.Kind == model.CredSSHKey {
+		t.PrivateKey, t.Passphrase = sec, pass
+	} else {
+		t.Password = sec
+	}
+	conn, err := a.sshTransport(s)
+	if err != nil {
+		return t, err
+	}
+	if conn != nil {
+		t.Conn, t.Host = conn, "127.0.0.1"
+	}
+	sid := s.ID
+	t.OnNewKey = func(fp string) {
+		a.db.Model(&model.Server{}).Where("id = ? AND (ssh_host_key = '' OR ssh_host_key IS NULL)", sid).Update("ssh_host_key", fp)
+		log.Printf("server %d: pinned SSH host key %s", sid, fp)
+	}
+	return t, nil
 }

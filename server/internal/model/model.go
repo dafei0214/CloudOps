@@ -30,7 +30,10 @@ type User struct {
 	FailedLogins int        `json:"-"`
 	LockedUntil  *time.Time `json:"-"`
 	// AllServers grants an operator access to every server; otherwise see Grant.
-	AllServers  bool       `json:"all_servers"`
+	AllServers bool `json:"all_servers"`
+	// TokenGen is embedded in session tokens; bumping it revokes every
+	// token issued before (logout everywhere, password change, disable).
+	TokenGen    int        `json:"-"`
 	LastLoginAt *time.Time `json:"last_login_at"`
 }
 
@@ -58,6 +61,11 @@ type Server struct {
 	Tags        string     `gorm:"size:256" json:"tags"` // comma separated
 	Owner       string     `gorm:"size:64" json:"owner"`
 	Remark      string     `gorm:"size:512" json:"remark"`
+	// ConnectVia: "" / auto = through the agent tunnel when the agent is
+	// online, else direct; "agent" = tunnel only; "direct" = platform dials the IP.
+	ConnectVia string `gorm:"size:8" json:"connect_via"`
+	// SSHHostKey is the SHA256 fingerprint pinned on first connect (TOFU).
+	SSHHostKey string `gorm:"size:128" json:"ssh_host_key"`
 	// Agent
 	AgentSecretHash string     `json:"-"`
 	AgentVersion    string     `gorm:"size:32" json:"agent_version"`
@@ -71,8 +79,8 @@ type Server struct {
 // EnrollToken is a one-time registration code used by `cloudops-agent register`.
 type EnrollToken struct {
 	Base
-	Token     string    `gorm:"uniqueIndex;size:64" json:"token"`
-	ServerID  uint      `json:"server_id"` // 0 = create a new server on enroll
+	TokenHash string    `gorm:"uniqueIndex;size:64" json:"-"` // sha256 of the code; the code itself is never stored
+	ServerID  uint      `json:"server_id"`                    // 0 = create a new server on enroll
 	ExpiresAt time.Time `json:"expires_at"`
 	Used      bool      `json:"used"`
 }

@@ -33,6 +33,31 @@ type API struct {
 	hub     *hub.Hub
 	mux     *http.ServeMux
 	web     fs.FS
+	logins  *auth.FailLimiter
+	tunnels *tunnelRegistry
+}
+
+// trustedNets: X-Forwarded-For / X-Real-IP are honoured only from these peers
+// (the reverse proxy); otherwise any client could forge its audit IP.
+var trustedNets []*net.IPNet
+
+func parseCIDRs(s string) []*net.IPNet {
+	out := []*net.IPNet{}
+	for _, p := range strings.Split(s, ",") {
+		if _, n, err := net.ParseCIDR(strings.TrimSpace(p)); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func trusted(ip net.IP) bool {
+	for _, n := range trustedNets {
+		if ip != nil && n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 var upgrader = websocket.Upgrader{
@@ -44,7 +69,9 @@ var upgrader = websocket.Upgrader{
 }
 
 func New(cfg *config.Config, db *gorm.DB, v *vault.Vault, signer *auth.Signer, h *hub.Hub, web fs.FS) *API {
-	a := &API{cfg: cfg, db: db, vault: v, signer: signer, tickets: auth.NewTicketStore(), hub: h, mux: http.NewServeMux(), web: web}
+	trustedNets = parseCIDRs(cfg.TrustedProxies)
+	a := &API{cfg: cfg, db: db, vault: v, signer: signer, tickets: auth.NewTicketStore(), hub: h, mux: http.NewServeMux(), web: web,
+		logins: auth.NewFailLimiter(10, 10*time.Minute), tunnels: newTunnelRegistry()}
 	a.routes()
 	return a
 }
@@ -77,14 +104,32 @@ func pathID(r *http.Request) uint {
 	return uint(n)
 }
 
+// clientIP returns the real client address. Forwarding headers are used only
+// when the direct peer is a trusted proxy, and X-Forwarded-For is walked from
+// the right so a client-supplied prefix cannot spoof it.
 func clientIP(r *http.Request) string {
-	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
-		return strings.TrimSpace(strings.Split(xf, ",")[0])
+	h, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		h = r.RemoteAddr
 	}
-	if xr := r.Header.Get("X-Real-IP"); xr != "" {
+	if !trusted(net.ParseIP(h)) {
+		return h
+	}
+	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
+		parts := strings.Split(xf, ",")
+		for i := len(parts) - 1; i >= 0; i-- {
+			ip := strings.TrimSpace(parts[i])
+			if ip == "" {
+				continue
+			}
+			if !trusted(net.ParseIP(ip)) || i == 0 {
+				return ip
+			}
+		}
+	}
+	if xr := strings.TrimSpace(r.Header.Get("X-Real-IP")); xr != "" {
 		return xr
 	}
-	h, _, _ := net.SplitHostPort(r.RemoteAddr)
 	return h
 }
 
@@ -118,6 +163,9 @@ func (a *API) claims(r *http.Request) (*auth.Claims, error) {
 	var u model.User
 	if a.db.First(&u, c.UID).Error != nil || u.Disabled {
 		return nil, errors.New("user disabled")
+	}
+	if c.Gen != u.TokenGen {
+		return nil, errors.New("token revoked")
 	}
 	c.Role = u.Role // role changes apply immediately
 	return c, nil

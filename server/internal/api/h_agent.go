@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -26,7 +27,7 @@ func (a *API) createEnrollToken(w http.ResponseWriter, r *http.Request, c *auth.
 	}
 	_ = decode(r, &req)
 	tok := auth.RandomString(32)
-	a.db.Create(&model.EnrollToken{Token: tok, ServerID: req.ServerID, ExpiresAt: time.Now().Add(15 * time.Minute)})
+	a.db.Create(&model.EnrollToken{TokenHash: auth.SHA256Hex(tok), ServerID: req.ServerID, ExpiresAt: time.Now().Add(15 * time.Minute)})
 	base := strings.TrimRight(a.cfg.PublicURL, "/")
 	a.audit(r, c, "enroll_token", "", map[string]uint{"server_id": req.ServerID})
 	ok(w, map[string]string{
@@ -43,9 +44,12 @@ func (a *API) agentRegister(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "bad request")
 		return
 	}
+	// Consume the code atomically: of two concurrent registrations only one wins.
+	th := auth.SHA256Hex(req.Token)
+	res := a.db.Model(&model.EnrollToken{}).Where("token_hash = ? AND used = ? AND expires_at > ?", th, false, time.Now()).Update("used", true)
 	var et model.EnrollToken
-	if a.db.Where("token = ? AND used = ?", req.Token, false).First(&et).Error != nil || time.Now().After(et.ExpiresAt) {
-		fail(w, 401, "注册码无效或已过期")
+	if res.RowsAffected != 1 || a.db.Where("token_hash = ?", th).First(&et).Error != nil {
+		fail(w, 401, "注册码无效、已使用或已过期")
 		return
 	}
 	secret := auth.RandomString(48)
@@ -62,7 +66,6 @@ func (a *API) agentRegister(w http.ResponseWriter, r *http.Request) {
 	} else {
 		a.db.Save(&s)
 	}
-	a.db.Model(&et).Update("used", true)
 	a.db.Create(&model.AuditLog{TS: time.Now(), Action: "agent_register", Target: s.Name, IP: clientIP(r), Detail: fmt.Sprintf(`{"server_id":%d}`, s.ID)})
 	ok(w, proto.RegisterResponse{ServerID: s.ID, Secret: secret})
 }
@@ -102,7 +105,7 @@ func (a *API) authAgent(id uint, secret string) (*model.Server, bool) {
 	if a.db.First(&s, id).Error != nil || s.AgentSecretHash == "" {
 		return nil, false
 	}
-	return &s, s.AgentSecretHash == auth.SHA256Hex(secret)
+	return &s, subtle.ConstantTimeCompare([]byte(s.AgentSecretHash), []byte(auth.SHA256Hex(secret))) == 1
 }
 
 func (a *API) agentWS(w http.ResponseWriter, r *http.Request) {

@@ -25,7 +25,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, onMounted, onUnmounted, ref } from 'vue'
+import { computed, h, ref } from 'vue'
+import { usePolling } from '../api/poll'
 import { useRouter } from 'vue-router'
 import { NDataTable, NInput, NSelect, NButton, NTag, NSpace, NModal, NPopconfirm, useMessage } from 'naive-ui'
 import ServerForm from '../components/ServerForm.vue'
@@ -40,15 +41,13 @@ const list = ref<any[]>([]), groups = ref<any[]>([]), loading = ref(false)
 const q = ref(''), group = ref<number | null>(null), os = ref<string | null>(null)
 const formDlg = ref(false), cur = ref<any>(null), enroll = ref(false), enrollSid = ref(0)
 const groupDlg = ref(false), newGroup = ref('')
-let timer: any
 
 async function load() {
   loading.value = !list.value.length
   try { [list.value, groups.value] = await Promise.all([get('/api/servers'), get('/api/groups')]) } catch (e: any) { msg.error(e.message) }
   loading.value = false
 }
-onMounted(() => { load(); timer = setInterval(load, 10000) })
-onUnmounted(() => clearInterval(timer))
+usePolling(load, 10000)
 
 const groupOpts = computed(() => groups.value.map(g => ({ label: g.name, value: g.id })))
 const groupName = (id: number) => groups.value.find(g => g.id === id)?.name || ''

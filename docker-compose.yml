@@ -11,6 +11,9 @@ services:
     environment:
       CLOUDOPS_GUACD: guacd:4822
       CLOUDOPS_GUACD_RECORD_DIR: /data/recordings
+      # RDP through the agent tunnel: guacd connects back to this container
+      CLOUDOPS_TUNNEL_BIND: 0.0.0.0
+      CLOUDOPS_TUNNEL_HOST: server
     volumes:
       - cloudops-data:/data
     ports:
