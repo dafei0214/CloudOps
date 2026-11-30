@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"log"
@@ -17,8 +19,12 @@ import (
 
 	"github.com/cloudops/cloudops/internal/auth"
 	"github.com/cloudops/cloudops/internal/config"
+	"github.com/cloudops/cloudops/internal/cron"
 	"github.com/cloudops/cloudops/internal/hub"
 	"github.com/cloudops/cloudops/internal/model"
+	"github.com/cloudops/cloudops/internal/probe"
+	"github.com/cloudops/cloudops/internal/proto"
+	"github.com/cloudops/cloudops/internal/settings"
 	"github.com/cloudops/cloudops/internal/vault"
 	"github.com/gorilla/websocket"
 	"gorm.io/gorm"
@@ -35,6 +41,16 @@ type API struct {
 	web     fs.FS
 	logins  *auth.FailLimiter
 	tunnels *tunnelRegistry
+	set     *settings.Store
+	sched   *cron.Scheduler
+	probes  *probe.Engine
+}
+
+// Services are the background engines the API controls.
+type Services struct {
+	Settings *settings.Store
+	Cron     *cron.Scheduler
+	Probes   *probe.Engine
 }
 
 // trustedNets: X-Forwarded-For / X-Real-IP are honoured only from these peers
@@ -68,15 +84,68 @@ var upgrader = websocket.Upgrader{
 	Subprotocols: []string{"guacamole"},
 }
 
-func New(cfg *config.Config, db *gorm.DB, v *vault.Vault, signer *auth.Signer, h *hub.Hub, web fs.FS) *API {
+func New(cfg *config.Config, db *gorm.DB, v *vault.Vault, signer *auth.Signer, h *hub.Hub, web fs.FS, svc Services) *API {
 	trustedNets = parseCIDRs(cfg.TrustedProxies)
 	a := &API{cfg: cfg, db: db, vault: v, signer: signer, tickets: auth.NewTicketStore(), hub: h, mux: http.NewServeMux(), web: web,
-		logins: auth.NewFailLimiter(10, 10*time.Minute), tunnels: newTunnelRegistry()}
+		logins: auth.NewFailLimiter(10, 10*time.Minute), tunnels: newTunnelRegistry(),
+		set: svc.Settings, sched: svc.Cron, probes: svc.Probes}
 	a.routes()
 	return a
 }
 
-func (a *API) Handler() http.Handler { return logRequests(a.mux) }
+func (a *API) Handler() http.Handler { return logRequests(a.allowlist(a.mux)) }
+
+// allowlist restricts the console (UI + API) to the configured IP ranges.
+// Agent endpoints and install scripts stay reachable from managed servers.
+func (a *API) allowlist(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if a.set == nil || strings.HasPrefix(p, "/api/agent/") || p == "/install.sh" || p == "/install.ps1" || p == "/healthz" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if ip := clientIP(r); !a.set.Allowed(ip) {
+			if strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/ws/") {
+				fail(w, 403, "当前 IP "+ip+" 不在控制台访问白名单内")
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(403)
+			fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>403</title><div style="font:15px system-ui;margin:20vh auto;max-width:520px;color:#333"><h2>访问受限</h2><p>当前 IP <b>%s</b> 不在 CloudOps 控制台访问白名单内，请联系管理员。</p></div>`, html.EscapeString(ip))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// canPriv: root-level server management (files, processes, services,
+// Docker, firewall) — admins, or operators granted 高权限运维 on this server.
+func (a *API) canPriv(c *auth.Claims, serverID uint) bool {
+	if c.Role == model.RoleAdmin {
+		return true
+	}
+	if c.Role != model.RoleOperator {
+		return false
+	}
+	var u model.User
+	if a.db.Select("id", "priv_ops").First(&u, c.UID).Error != nil || !u.PrivOps {
+		return false
+	}
+	return a.canUseServer(c, serverID)
+}
+
+// agentReady requires an online agent new enough for management operations.
+func (a *API) agentReady(w http.ResponseWriter, serverID uint) bool {
+	if !a.hub.Online(serverID) {
+		fail(w, 409, "Agent 离线，无法执行该操作")
+		return false
+	}
+	if v := a.hub.AgentVersion(serverID); !proto.VersionAtLeast(v, proto.MinOpsVersion) {
+		fail(w, 409, fmt.Sprintf("Agent 版本 %s 过低，需 %s 以上：请先在服务器详情页点击「升级 Agent」", v, proto.MinOpsVersion))
+		return false
+	}
+	return true
+}
 
 // ---- helpers ----
 

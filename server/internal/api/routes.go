@@ -33,6 +33,39 @@ func (a *API) routes() {
 	m.HandleFunc("POST /api/servers/{id}/exec", a.authed(a.serverExec, admin))
 	m.HandleFunc("POST /api/enroll-tokens", a.authed(a.createEnrollToken, admin))
 
+	// server management through the agent (files, processes, services, Docker, security)
+	m.HandleFunc("POST /api/servers/{id}/ops/{name}", a.authed(a.serverOp, op))
+	m.HandleFunc("POST /api/servers/{id}/files/download", a.authed(a.fileDownloadTicket, op))
+	m.HandleFunc("POST /api/servers/{id}/files/upload", a.authed(a.fileUpload, op))
+	m.HandleFunc("GET /api/dl/{ticket}", a.fileDownload)
+	m.HandleFunc("POST /api/servers/{id}/agent-upgrade", a.authed(a.agentUpgrade, admin))
+	m.HandleFunc("POST /api/agents/upgrade", a.authed(a.agentUpgradeBatch, admin))
+	m.HandleFunc("GET /api/agents/latest", a.authed(a.agentLatest, op, viewer))
+
+	// scheduled tasks
+	m.HandleFunc("GET /api/cron-tasks", a.authed(a.listCron, auditor))
+	m.HandleFunc("POST /api/cron-tasks", a.authed(a.saveCron, admin))
+	m.HandleFunc("PUT /api/cron-tasks/{id}", a.authed(a.saveCron, admin))
+	m.HandleFunc("PUT /api/cron-tasks/{id}/enabled", a.authed(a.toggleCron, admin))
+	m.HandleFunc("DELETE /api/cron-tasks/{id}", a.authed(a.deleteCron, admin))
+	m.HandleFunc("POST /api/cron-tasks/{id}/run", a.authed(a.runCron, admin))
+	m.HandleFunc("GET /api/cron-tasks/{id}/runs", a.authed(a.cronRuns, auditor))
+	m.HandleFunc("GET /api/cron-runs/{id}", a.authed(a.cronRun, auditor))
+	m.HandleFunc("POST /api/cron/preview", a.authed(a.cronPreview, admin))
+
+	// site monitoring
+	m.HandleFunc("GET /api/probes", a.authed(a.listProbes, op, viewer))
+	m.HandleFunc("POST /api/probes", a.authed(a.saveProbe, admin))
+	m.HandleFunc("PUT /api/probes/{id}", a.authed(a.saveProbe, admin))
+	m.HandleFunc("DELETE /api/probes/{id}", a.authed(a.deleteProbe, admin))
+	m.HandleFunc("POST /api/probes/{id}/check", a.authed(a.checkProbe, op))
+	m.HandleFunc("GET /api/probes/{id}/results", a.authed(a.probeResults, op, viewer))
+
+	// platform settings
+	m.HandleFunc("GET /api/settings", a.authed(a.getSettings, admin))
+	m.HandleFunc("PUT /api/settings", a.authed(a.putSettings, admin))
+	m.HandleFunc("GET /api/public/settings", a.publicSettings)
+
 	crud[model.ServerGroup](a, "/api/groups", []string{op, viewer}, admin)
 	crud[model.Application](a, "/api/apps", []string{op, viewer}, admin)
 	crud[model.AlertRule](a, "/api/alert-rules", []string{op}, admin)

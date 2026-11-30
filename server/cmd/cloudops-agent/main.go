@@ -102,6 +102,7 @@ func runLoop(stop <-chan struct{}) {
 	if err != nil {
 		log.Fatalf("load config %s: %v", agent.ConfigPath(), err)
 	}
+	agent.CleanupOldBinary() // left behind by a Windows self-upgrade
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { <-stop; cancel() }()
 	agent.Run(ctx, cfg)

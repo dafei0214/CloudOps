@@ -242,6 +242,16 @@ func (a *Agent) handle(env proto.Envelope) {
 		var d proto.DesktopStop
 		_ = json.Unmarshal(env.Data, &d)
 		a.desk.Stop(d.Session)
+	case proto.TypeOp:
+		var op proto.Op
+		if json.Unmarshal(env.Data, &op) == nil {
+			a.runOp(env.ID, op)
+		}
+	case proto.TypeTransfer:
+		var t proto.Transfer
+		if json.Unmarshal(env.Data, &t) == nil {
+			a.transfer(t)
+		}
 	case proto.TypeError:
 		log.Printf("server error: %s", string(env.Data))
 	}

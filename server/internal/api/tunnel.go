@@ -25,13 +25,34 @@ import (
 // connect 127.0.0.1:<port> and the agent bridges that socket back over an
 // outbound WebSocket. Managed hosts then need no inbound 22/3389 at all.
 
+type relayWait struct {
+	server uint // only this server's agent may attach
+	ch     chan *websocket.Conn
+}
+
 type tunnelRegistry struct {
 	mu      sync.Mutex
-	waiting map[string]chan *websocket.Conn
+	waiting map[string]relayWait
 }
 
 func newTunnelRegistry() *tunnelRegistry {
-	return &tunnelRegistry{waiting: map[string]chan *websocket.Conn{}}
+	return &tunnelRegistry{waiting: map[string]relayWait{}}
+}
+
+// relaySlot reserves a one-shot relay the given server's agent attaches to at
+// /api/agent/tunnel?id=<id>. Call done() when finished waiting.
+func (a *API) relaySlot(serverID uint) (id, url string, ch chan *websocket.Conn, done func()) {
+	id = uuid.NewString()
+	ch = make(chan *websocket.Conn, 1)
+	a.tunnels.mu.Lock()
+	a.tunnels.waiting[id] = relayWait{server: serverID, ch: ch}
+	a.tunnels.mu.Unlock()
+	done = func() {
+		a.tunnels.mu.Lock()
+		delete(a.tunnels.waiting, id)
+		a.tunnels.mu.Unlock()
+	}
+	return id, strings.TrimSuffix(a.relayBase(), "/desktop") + "/tunnel?id=" + id, ch, done
 }
 
 // useAgent decides the transport for a server.
@@ -47,17 +68,8 @@ func (a *API) useAgent(s *model.Server) bool {
 
 // openTunnel returns a net.Conn to 127.0.0.1:port on the server, via its agent.
 func (a *API) openTunnel(serverID uint, port int) (net.Conn, error) {
-	id := uuid.NewString()
-	ch := make(chan *websocket.Conn, 1)
-	a.tunnels.mu.Lock()
-	a.tunnels.waiting[id] = ch
-	a.tunnels.mu.Unlock()
-	defer func() {
-		a.tunnels.mu.Lock()
-		delete(a.tunnels.waiting, id)
-		a.tunnels.mu.Unlock()
-	}()
-	relay := strings.TrimSuffix(a.relayBase(), "/desktop") + "/tunnel?id=" + id
+	id, relay, ch, done := a.relaySlot(serverID)
+	defer done()
 	res, err := a.hub.Call(serverID, proto.TypeTunnelOpen, proto.TunnelOpen{ID: id, Port: port, RelayURL: relay}, 15*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("agent tunnel: %w", err)
@@ -81,12 +93,13 @@ func (a *API) agentTunnelWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.tunnels.mu.Lock()
-	ch := a.tunnels.waiting[r.URL.Query().Get("id")]
+	wait, found := a.tunnels.waiting[r.URL.Query().Get("id")]
 	a.tunnels.mu.Unlock()
-	if ch == nil {
+	if !found || wait.server != uint(id) {
 		http.Error(w, "no such tunnel", 404)
 		return
 	}
+	ch := wait.ch
 	c, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return

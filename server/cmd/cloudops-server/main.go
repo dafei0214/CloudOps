@@ -11,13 +11,17 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // TZ=Asia/Shanghai works in minimal containers (cron schedules use local time)
 
 	"github.com/cloudops/cloudops/internal/alert"
 	"github.com/cloudops/cloudops/internal/api"
 	"github.com/cloudops/cloudops/internal/auth"
 	"github.com/cloudops/cloudops/internal/config"
+	"github.com/cloudops/cloudops/internal/cron"
 	"github.com/cloudops/cloudops/internal/hub"
 	"github.com/cloudops/cloudops/internal/model"
+	"github.com/cloudops/cloudops/internal/probe"
+	"github.com/cloudops/cloudops/internal/settings"
 	"github.com/cloudops/cloudops/internal/vault"
 	"github.com/cloudops/cloudops/web"
 	"github.com/glebarez/sqlite"
@@ -71,7 +75,21 @@ func main() {
 		}
 	}()
 
-	a := api.New(cfg, db, v, auth.NewSigner(secret), h, web.FS())
+	set, err := settings.Open(db)
+	if err != nil {
+		log.Fatalf("settings: %v", err)
+	}
+	if os.Getenv("CLOUDOPS_RESET_ALLOWLIST") == "1" {
+		if err := set.ResetAllowlist(); err == nil {
+			log.Printf("console IP allowlist cleared (CLOUDOPS_RESET_ALLOWLIST=1); remove the variable afterwards")
+		}
+	}
+	sched := cron.New(db, h, v, set)
+	sched.Start()
+	probes := probe.New(db)
+	go probes.Run()
+
+	a := api.New(cfg, db, v, auth.NewSigner(secret), h, web.FS(), api.Services{Settings: set, Cron: sched, Probes: probes})
 	log.Printf("CloudOps server listening on %s (public URL %s)", cfg.Listen, cfg.PublicURL)
 	srv := &http.Server{Addr: cfg.Listen, Handler: a.Handler(), ReadHeaderTimeout: 15 * time.Second}
 	go func() {
@@ -87,6 +105,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+	sched.Stop()
 	end := time.Now()
 	db.Model(&model.Session{}).Where("ended_at IS NULL").Update("ended_at", &end)
 }

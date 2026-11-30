@@ -7,11 +7,18 @@ import (
 
 	"github.com/cloudops/cloudops/internal/auth"
 	"github.com/cloudops/cloudops/internal/model"
+	"github.com/cloudops/cloudops/internal/settings"
 	"gorm.io/gorm"
 )
 
 func (a *API) issueToken(u *model.User, stepUp bool) string {
-	c := auth.Claims{UID: u.ID, User: u.Username, Role: u.Role, Gen: u.TokenGen, Exp: time.Now().Add(a.cfg.TokenTTL).Unix()}
+	ttl := a.cfg.TokenTTL
+	if a.set != nil {
+		if m := a.set.Int(settings.SessionMinutes, 0); m > 0 {
+			ttl = time.Duration(m) * time.Minute
+		}
+	}
+	c := auth.Claims{UID: u.ID, User: u.Username, Role: u.Role, Gen: u.TokenGen, Exp: time.Now().Add(ttl).Unix()}
 	if stepUp {
 		c.StepUp = time.Now().Add(10 * time.Minute).Unix()
 	}
@@ -175,6 +182,7 @@ type userReq struct {
 	Role        string `json:"role"`
 	Disabled    bool   `json:"disabled"`
 	AllServers  bool   `json:"all_servers"`
+	PrivOps     bool   `json:"priv_ops"`
 	ResetMFA    bool   `json:"reset_mfa"`
 }
 
@@ -189,7 +197,7 @@ func (a *API) createUser(w http.ResponseWriter, r *http.Request, c *auth.Claims)
 		return
 	}
 	h, _ := auth.HashPassword(req.Password)
-	u := model.User{Username: req.Username, DisplayName: req.DisplayName, PasswordHash: h, Role: req.Role, AllServers: req.AllServers}
+	u := model.User{Username: req.Username, DisplayName: req.DisplayName, PasswordHash: h, Role: req.Role, AllServers: req.AllServers, PrivOps: req.PrivOps && req.Role == model.RoleOperator}
 	if err := a.db.Create(&u).Error; err != nil {
 		fail(w, 400, "创建失败："+err.Error())
 		return
@@ -209,7 +217,8 @@ func (a *API) updateUser(w http.ResponseWriter, r *http.Request, c *auth.Claims)
 		fail(w, 404, "not found")
 		return
 	}
-	upd := map[string]any{"display_name": req.DisplayName, "role": req.Role, "disabled": req.Disabled, "all_servers": req.AllServers}
+	upd := map[string]any{"display_name": req.DisplayName, "role": req.Role, "disabled": req.Disabled, "all_servers": req.AllServers,
+		"priv_ops": req.PrivOps && req.Role == model.RoleOperator}
 	if req.Password != "" {
 		if len(req.Password) < 8 {
 			fail(w, 400, "密码至少 8 位")
@@ -230,7 +239,7 @@ func (a *API) updateUser(w http.ResponseWriter, r *http.Request, c *auth.Claims)
 		return
 	}
 	a.db.Model(&u).Updates(upd)
-	a.audit(r, c, "user_update", u.Username, map[string]any{"role": req.Role, "disabled": req.Disabled, "password_reset": req.Password != "", "mfa_reset": req.ResetMFA})
+	a.audit(r, c, "user_update", u.Username, map[string]any{"role": req.Role, "disabled": req.Disabled, "priv_ops": req.PrivOps, "password_reset": req.Password != "", "mfa_reset": req.ResetMFA})
 	ok(w, u)
 }
 

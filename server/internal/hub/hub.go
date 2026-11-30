@@ -54,8 +54,9 @@ type Hub struct {
 	history     map[uint][]proto.Metrics
 	lastPersist map[uint]time.Time
 
-	pmu     sync.Mutex
-	pending map[string]chan proto.ExecResult
+	pmu       sync.Mutex
+	pending   map[string]chan proto.ExecResult
+	opPending map[string]chan proto.OpResult
 
 	dmu      sync.Mutex
 	desktops map[uint]*DesktopStream // by server id
@@ -68,7 +69,7 @@ type Hub struct {
 func New(db *gorm.DB) *Hub {
 	return &Hub{db: db, agents: map[uint]*Agent{}, latest: map[uint]*proto.Metrics{},
 		history: map[uint][]proto.Metrics{}, lastPersist: map[uint]time.Time{},
-		pending: map[string]chan proto.ExecResult{}, desktops: map[uint]*DesktopStream{}, dsByID: map[string]*DesktopStream{}}
+		pending: map[string]chan proto.ExecResult{}, opPending: map[string]chan proto.OpResult{}, desktops: map[uint]*DesktopStream{}, dsByID: map[string]*DesktopStream{}}
 }
 
 func (h *Hub) Online(id uint) bool {
@@ -137,7 +138,7 @@ func (h *Hub) Serve(serverID uint, info proto.HostInfo, c *websocket.Conn) {
 		log.Printf("agent %d offline", serverID)
 	}()
 
-	c.SetReadLimit(4 << 20)
+	c.SetReadLimit(32 << 20) // op results carry file contents / logs
 	_ = c.SetReadDeadline(time.Now().Add(60 * time.Second))
 	c.SetPongHandler(func(string) error { return c.SetReadDeadline(time.Now().Add(60 * time.Second)) })
 	go func() {
@@ -167,6 +168,17 @@ func (h *Hub) Serve(serverID uint, info proto.HostInfo, c *websocket.Conn) {
 			var m proto.Metrics
 			if json.Unmarshal(env.Data, &m) == nil {
 				h.ingest(serverID, &m)
+			}
+		case proto.TypeOpResult:
+			var r proto.OpResult
+			if json.Unmarshal(env.Data, &r) == nil {
+				h.pmu.Lock()
+				ch := h.opPending[env.ID]
+				delete(h.opPending, env.ID)
+				h.pmu.Unlock()
+				if ch != nil {
+					ch <- r
+				}
 			}
 		case proto.TypeExecResult:
 			var r proto.ExecResult
@@ -265,6 +277,51 @@ func (h *Hub) Call(id uint, typ string, payload any, timeout time.Duration) (pro
 		delete(h.pending, rid)
 		h.pmu.Unlock()
 		return proto.ExecResult{}, fmt.Errorf("timeout after %s", timeout)
+	}
+}
+
+// AgentVersion returns the connected agent's version ("" when offline).
+func (h *Hub) AgentVersion(id uint) string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if a, ok := h.agents[id]; ok {
+		return a.Info.Agent
+	}
+	return ""
+}
+
+// Op runs a structured operation on the agent and returns its JSON result.
+func (h *Hub) Op(id uint, name string, args any, timeout time.Duration) (json.RawMessage, error) {
+	a, err := h.agent(id)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return nil, err
+	}
+	rid := uuid.NewString()
+	ch := make(chan proto.OpResult, 1)
+	h.pmu.Lock()
+	h.opPending[rid] = ch
+	h.pmu.Unlock()
+	if err := a.Send(proto.TypeOp, rid, proto.Op{Name: name, Args: raw}); err != nil {
+		h.pmu.Lock()
+		delete(h.opPending, rid)
+		h.pmu.Unlock()
+		return nil, err
+	}
+	select {
+	case r := <-ch:
+		if r.Error != "" {
+			return nil, errors.New(r.Error)
+		}
+		return r.Data, nil
+	case <-time.After(timeout):
+		h.pmu.Lock()
+		delete(h.opPending, rid)
+		h.pmu.Unlock()
+		return nil, fmt.Errorf("操作超时（%s）", timeout)
 	}
 }
 

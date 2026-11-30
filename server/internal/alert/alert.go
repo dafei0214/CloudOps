@@ -189,3 +189,16 @@ func Send(c model.NotifyChannel, msg string) error {
 	}
 	return nil
 }
+
+// NotifyAll sends msg to every enabled channel (scheduled-task failures,
+// site monitoring). Messages should contain 告警 or 恢复 so DingTalk
+// keyword-protected robots accept them.
+func NotifyAll(db *gorm.DB, msg string) {
+	var chans []model.NotifyChannel
+	db.Where("enabled = ?", true).Find(&chans)
+	for _, c := range chans {
+		if err := Send(c, msg); err != nil {
+			log.Printf("notify %s failed: %v", c.Name, err)
+		}
+	}
+}

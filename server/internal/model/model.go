@@ -31,6 +31,9 @@ type User struct {
 	LockedUntil  *time.Time `json:"-"`
 	// AllServers grants an operator access to every server; otherwise see Grant.
 	AllServers bool `json:"all_servers"`
+	// PrivOps lets an operator use root-level server management (files,
+	// processes, services, Docker, firewall) on the servers they can access.
+	PrivOps bool `json:"priv_ops"`
 	// TokenGen is embedded in session tokens; bumping it revokes every
 	// token issued before (logout everywhere, password change, disable).
 	TokenGen    int        `json:"-"`
@@ -205,6 +208,7 @@ type AlertEvent struct {
 	Value      float64    `json:"value"`
 	Message    string     `json:"message"`
 	ResolvedAt *time.Time `json:"resolved_at"`
+	ProbeID    uint       `gorm:"index" json:"probe_id,omitempty"` // site-monitor events
 }
 
 type NotifyChannel struct {
@@ -215,7 +219,94 @@ type NotifyChannel struct {
 	Enabled bool   `json:"enabled"`
 }
 
+// ---- scheduled tasks (BT 计划任务) ----
+
+const (
+	TaskShell       = "shell"        // run a script on each target server
+	TaskBackupDir   = "backup_dir"   // archive a directory, keep N copies
+	TaskBackupMySQL = "backup_mysql" // mysqldump | gzip, keep N copies
+	TaskURL         = "url"          // request a URL from the server
+)
+
+type CronTask struct {
+	Base
+	Name         string     `gorm:"size:128" json:"name"`
+	Type         string     `gorm:"size:16" json:"type"`
+	Spec         string     `gorm:"size:64" json:"spec"`         // 5-field cron, e.g. "30 2 * * *"
+	ServerIDs    string     `gorm:"size:1024" json:"server_ids"` // comma separated
+	Script       string     `gorm:"type:text" json:"script"`     // shell
+	SrcPath      string     `gorm:"size:512" json:"src_path"`    // backup_dir
+	DestDir      string     `gorm:"size:512" json:"dest_dir"`    // backups; empty = platform default
+	Keep         int        `json:"keep"`                        // copies to keep
+	DBName       string     `gorm:"size:128" json:"db_name"`     // "*" = all databases
+	DBHost       string     `gorm:"size:128" json:"db_host"`     // default 127.0.0.1
+	DBPort       int        `json:"db_port"`                     // default 3306
+	CredentialID uint       `json:"credential_id"`               // db credential in the vault
+	URL          string     `gorm:"size:1024" json:"url"`        // url
+	Timeout      int        `json:"timeout"`                     // seconds
+	Enabled      bool       `json:"enabled"`
+	NotifyFail   bool       `json:"notify_fail"`
+	LastRunAt    *time.Time `json:"last_run_at"`
+	LastStatus   string     `gorm:"size:16" json:"last_status"` // success | failed | partial | running
+	CreatedBy    string     `gorm:"size:64" json:"created_by"`
+}
+
+type CronRun struct {
+	Base
+	TaskID     uint       `gorm:"index" json:"task_id"`
+	TaskName   string     `gorm:"size:128" json:"task_name"`
+	ServerID   uint       `gorm:"index" json:"server_id"`
+	ServerName string     `gorm:"size:128" json:"server_name"`
+	Trigger    string     `gorm:"size:16" json:"trigger"` // schedule | manual
+	StartedAt  time.Time  `gorm:"index" json:"started_at"`
+	EndedAt    *time.Time `json:"ended_at"`
+	Status     string     `gorm:"size:16" json:"status"` // running | success | failed
+	ExitCode   int        `json:"exit_code"`
+	Output     string     `gorm:"type:text" json:"output,omitempty"`
+}
+
+// ---- site monitoring (HTTP / TCP / SSL) ----
+
+type Probe struct {
+	Base
+	Name          string     `gorm:"size:128" json:"name"`
+	Type          string     `gorm:"size:8" json:"type"`      // http | tcp
+	Target        string     `gorm:"size:512" json:"target"`  // URL or host:port
+	Interval      int        `json:"interval"`                // seconds, >= 30
+	Timeout       int        `json:"timeout"`                 // seconds
+	ExpectCode    int        `json:"expect_code"`             // 0 = any 2xx/3xx
+	Keyword       string     `gorm:"size:256" json:"keyword"` // body must contain
+	CertWarnDays  int        `json:"cert_warn_days"`          // alert when cert expires sooner
+	ServerID      uint       `gorm:"index" json:"server_id"`  // optional link to a server
+	Enabled       bool       `json:"enabled"`
+	LastCheckAt   *time.Time `json:"last_check_at"`
+	LastOK        bool       `json:"last_ok"`
+	LastLatencyMs int        `json:"last_latency_ms"`
+	LastCode      int        `json:"last_code"`
+	LastError     string     `gorm:"size:512" json:"last_error"`
+	CertExpireAt  *time.Time `json:"cert_expire_at"`
+	CertIssuer    string     `gorm:"size:256" json:"cert_issuer"`
+}
+
+type ProbeResult struct {
+	ID        uint      `gorm:"primaryKey" json:"id"`
+	ProbeID   uint      `gorm:"index:idx_probe_ts" json:"probe_id"`
+	TS        time.Time `gorm:"index:idx_probe_ts" json:"ts"`
+	OK        bool      `json:"ok"`
+	LatencyMs int       `json:"latency_ms"`
+	Code      int       `json:"code"`
+	Error     string    `gorm:"size:256" json:"error,omitempty"`
+}
+
+// Setting is a platform-wide key/value (site name, IP allowlist …).
+type Setting struct {
+	Key       string    `gorm:"primaryKey;size:64" json:"key"`
+	Value     string    `gorm:"type:text" json:"value"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 func All() []any {
 	return []any{&User{}, &ServerGroup{}, &Server{}, &EnrollToken{}, &Application{}, &Credential{},
-		&Grant{}, &Session{}, &CommandLog{}, &AuditLog{}, &MetricPoint{}, &AlertRule{}, &AlertEvent{}, &NotifyChannel{}}
+		&Grant{}, &Session{}, &CommandLog{}, &AuditLog{}, &MetricPoint{}, &AlertRule{}, &AlertEvent{}, &NotifyChannel{},
+		&CronTask{}, &CronRun{}, &Probe{}, &ProbeResult{}, &Setting{}}
 }

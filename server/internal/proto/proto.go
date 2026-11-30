@@ -5,7 +5,10 @@ package proto
 
 import "encoding/json"
 
-const Version = "0.1.0"
+const Version = "0.3.0"
+
+// MinOpsVersion is the first agent version that understands TypeOp / TypeTransfer.
+const MinOpsVersion = "0.3.0"
 
 // Envelope wraps every message. Type selects the payload.
 type Envelope struct {
@@ -33,6 +36,9 @@ const (
 	TypeDesktopStop = "desktop_stop" // server -> agent
 	TypeSetPassword = "set_password" // server -> agent: rotate a local account password
 	TypeTunnelOpen  = "tunnel_open"  // server -> agent: open a TCP tunnel to a local port
+	TypeOp          = "op"           // server -> agent: structured management operation (files, processes, ...)
+	TypeOpResult    = "op_result"    // agent -> server
+	TypeTransfer    = "transfer"     // server -> agent: stream a file to / from a relay WebSocket
 	TypeError       = "error"
 )
 
@@ -161,6 +167,65 @@ type TunnelOpen struct {
 	ID       string `json:"id"`
 	Port     int    `json:"port"`
 	RelayURL string `json:"relay_url"`
+}
+
+// Op is a named management operation with JSON arguments; the agent answers
+// with an OpResult carrying the same envelope ID.
+type Op struct {
+	Name string          `json:"name"`
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+type OpResult struct {
+	Error string          `json:"error,omitempty"`
+	Data  json.RawMessage `json:"data,omitempty"`
+}
+
+// Transfer streams one file between the agent and the platform over a relay
+// WebSocket. Download: the agent sends a JSON text header ({"size","name"} or
+// {"error"}) then binary chunks. Upload: the agent answers {"ready":true},
+// receives binary chunks until a {"done":true} text frame, then replies
+// {"ok":true,"size"} or {"error"}.
+type Transfer struct {
+	ID        string `json:"id"`
+	Mode      string `json:"mode"` // download | upload
+	Path      string `json:"path"`
+	Overwrite bool   `json:"overwrite,omitempty"`
+	RelayURL  string `json:"relay_url"`
+}
+
+// VersionAtLeast compares dotted numeric versions ("0.10.1" >= "0.3.0").
+func VersionAtLeast(v, min string) bool {
+	pa, pb := splitVer(v), splitVer(min)
+	for i := 0; i < 3; i++ {
+		if pa[i] != pb[i] {
+			return pa[i] > pb[i]
+		}
+	}
+	return true
+}
+
+func splitVer(v string) [3]int {
+	var out [3]int
+	part, idx := 0, 0
+	for _, c := range v + "." {
+		switch {
+		case c >= '0' && c <= '9':
+			part = part*10 + int(c-'0')
+		case c == '.':
+			if idx < 3 {
+				out[idx] = part
+			}
+			idx++
+			part = 0
+		default: // stop at "-rc1" etc.
+			if idx < 3 {
+				out[idx] = part
+			}
+			return out
+		}
+	}
+	return out
 }
 
 type SetPassword struct {
