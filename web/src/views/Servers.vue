@@ -11,7 +11,7 @@
         <n-button type="primary" @click="edit(null)">添加服务器</n-button>
       </template>
     </div>
-    <n-data-table :columns="cols" :data="rows" :row-key="(r:any)=>r.id" size="small" :pagination="{ pageSize: 50 }" :loading="loading" />
+    <n-data-table :columns="cols" :data="rows" :row-key="(r:any)=>r.id" size="small" :pagination="{ pageSize: 50 }" :loading="loading" :scroll-x="1360" />
     <ServerForm v-model:show="formDlg" :server="cur" :groups="groups" @saved="load" />
     <EnrollDialog v-model:show="enroll" :server-id="enrollSid" />
     <n-modal v-model:show="groupDlg" preset="card" title="分组管理" style="width:420px">
@@ -70,14 +70,14 @@ const diskPct = (m: any) => m?.disks?.length ? Math.max(...m.disks.map((d: any) 
 
 const cols = [
   { title: '状态', key: 'st', width: 70, render: (r: any) => h(NTag, { size: 'small', bordered: false, type: r.live.online ? 'success' : r.agent_version ? 'error' : 'default' }, () => r.live.online ? '在线' : r.agent_version ? '离线' : '未接入') },
-  { title: '名称', key: 'name', render: (r: any) => h('a', { style: 'cursor:pointer;font-weight:600', onClick: () => router.push('/servers/' + r.id) }, r.name) },
-  { title: '系统', key: 'os', width: 170, ellipsis: { tooltip: true as const }, render: (r: any) => r.os_version || (r.os_type === 'windows' ? 'Windows' : 'Linux') },
+  { title: '名称', key: 'name', width: 160, ellipsis: { tooltip: true as const }, render: (r: any) => h('a', { style: 'cursor:pointer;font-weight:600;white-space:nowrap', onClick: () => router.push('/servers/' + r.id) }, r.name) },
+  { title: '系统', key: 'os', width: 160, ellipsis: { tooltip: true as const }, render: (r: any) => r.os_version || (r.os_type === 'windows' ? 'Windows' : 'Linux') },
   { title: 'IP', key: 'ip', width: 150, render: (r: any) => h('div', { class: 'mono', style: 'font-size:12px' }, [r.public_ip || '-', h('div', { class: 'muted' }, r.private_ip)]) },
   { title: '分组', key: 'g', width: 90, render: (r: any) => groupName(r.group_id) },
   { title: 'CPU', key: 'cpu', width: 100, render: (r: any) => r.live.online ? h(UsageBar, { label: '', value: r.live.metrics?.cpu ?? null }) : '-' },
   { title: '内存', key: 'mem', width: 100, render: (r: any) => r.live.online ? h(UsageBar, { label: fmtBytes(r.mem_total), value: memPct(r.live.metrics) }) : '-' },
   { title: '磁盘', key: 'disk', width: 100, render: (r: any) => r.live.online ? h(UsageBar, { label: fmtBytes(r.disk_total), value: diskPct(r.live.metrics) }) : '-' },
-  { title: '到期', key: 'exp', width: 100, render: (r: any) => r.expire_at ? fmtTime(r.expire_at).slice(0, 10) : '-' },
+  { title: '到期', key: 'exp', width: 110, render: (r: any) => h('span', { style: 'white-space:nowrap' }, r.expire_at ? fmtTime(r.expire_at).slice(0, 10) : '-') },
   { title: '操作', key: 'act', width: 300, render: (r: any) => h(NSpace, { size: 4 }, () => [
     auth.canOperate && r.os_type !== 'windows' ? h(NButton, { size: 'tiny', secondary: true, onClick: () => openSSH(r.id) }, () => 'SSH') : null,
     auth.canOperate && r.os_type === 'windows' ? h(NButton, { size: 'tiny', secondary: true, onClick: () => openRDP(r.id) }, () => 'RDP') : null,

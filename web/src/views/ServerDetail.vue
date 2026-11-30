@@ -28,7 +28,7 @@
             <n-descriptions-item label="运行时长">{{ fmtUptime(m?.uptime) }}</n-descriptions-item>
             <n-descriptions-item label="Agent">{{ s.agent_version || '未安装' }}</n-descriptions-item>
             <n-descriptions-item label="连接方式">{{ ({ agent: '仅经 Agent 隧道', direct: '直连 IP' } as any)[s.connect_via] || '自动（Agent 在线时走隧道）' }}</n-descriptions-item>
-            <n-descriptions-item label="SSH 指纹"><span class="mono" style="font-size:11px;word-break:break-all">{{ s.ssh_host_key || '首次连接时记录' }}</span></n-descriptions-item>
+            <n-descriptions-item v-if="s.os_type !== 'windows'" label="SSH 指纹"><span class="mono" style="font-size:11px;word-break:break-all">{{ s.ssh_host_key || '首次连接时记录' }}</span></n-descriptions-item>
             <n-descriptions-item label="最后在线">{{ live.online ? '现在' : fmtTime(s.last_seen_at) }}</n-descriptions-item>
           </n-descriptions>
         </n-card>

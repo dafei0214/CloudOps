@@ -17,7 +17,7 @@
         </n-dropdown>
       </n-layout-header>
       <n-layout-content :native-scrollbar="false" style="height:calc(100% - 56px)">
-        <router-view />
+        <router-view :key="$route.fullPath" />
       </n-layout-content>
     </n-layout>
   </n-layout>
