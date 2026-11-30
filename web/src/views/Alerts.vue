@@ -34,7 +34,7 @@
         <n-form-item label="Webhook"><n-input v-model:value="ch.url" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." /></n-form-item>
         <n-form-item label="启用"><n-switch v-model:value="ch.enabled" /></n-form-item>
       </n-form>
-      <n-alert type="info" :bordered="false">钉钉机器人若开启「自定义关键词」，请把关键词设为「告警」或「CloudOps」。</n-alert>
+      <n-alert type="info" :bordered="false">钉钉机器人若开启「自定义关键词」，请同时添加「告警」「恢复」「CloudOps」三个关键词（告警、恢复和测试消息各含其中之一）。</n-alert>
       <template #footer><div style="text-align:right"><n-button type="primary" @click="saveCh">保存</n-button></div></template>
     </n-modal>
   </div>
