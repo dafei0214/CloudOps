@@ -22,7 +22,7 @@ function render() {
     tooltip: { trigger: 'axis', valueFormatter: (v: any) => f(Number(v)) },
     xAxis: { type: 'time', splitNumber: 5, axisLabel: { color: '#999', hideOverlap: true, formatter: { hour: '{HH}:{mm}', minute: '{HH}:{mm}', day: '{MM}-{dd}' } }, splitLine: { show: false } },
     yAxis: { type: 'value', max: p.max, min: 0, axisLabel: { color: '#999', formatter: (v: number) => f(v) }, splitLine: { lineStyle: { color: 'rgba(128,128,128,.15)' } } },
-    series: p.series.map(s => ({ name: s.name, type: 'line', showSymbol: false, smooth: true, data: s.data, lineStyle: { width: 1.5 }, areaStyle: { opacity: .08 } })),
+    series: p.series.map(s => ({ name: s.name, type: 'line', showSymbol: false, smooth: true, data: [...s.data].sort((a, b) => a[0] - b[0]), lineStyle: { width: 1.5 }, areaStyle: { opacity: .08 } })),
   }, true)
 }
 onMounted(() => { chart = echarts.init(el.value!); render(); window.addEventListener('resize', resize) })

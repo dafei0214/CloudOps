@@ -2,7 +2,7 @@
   <div class="page">
     <n-grid :cols="6" :x-gap="12" :y-gap="12" responsive="screen" item-responsive>
       <n-gi span="6 m:1" v-for="s in stats" :key="s.k">
-        <n-card size="small"><n-statistic :label="s.label"><span :style="{ color: s.color, fontSize: s.k === 'n' ? '18px' : undefined, whiteSpace: 'nowrap' }">{{ s.v }}</span></n-statistic></n-card>
+        <n-card size="small"><n-statistic :label="s.label"><span :style="{ color: s.color, fontSize: s.k === 'n' ? '15px' : undefined, whiteSpace: 'nowrap' }">{{ s.v }}</span></n-statistic></n-card>
       </n-gi>
     </n-grid>
 
@@ -82,7 +82,7 @@ const stats = computed(() => [
   { k: 'f', label: '离线 / 未接入', v: `${d.value.offline ?? 0} / ${d.value.unregistered ?? 0}`, color: d.value.offline ? '#d03050' : undefined },
   { k: 'a', label: '告警中', v: d.value.firing ?? 0, color: d.value.firing ? '#d03050' : undefined },
   { k: 'e', label: '15 天内到期', v: d.value.expiring ?? 0, color: d.value.expiring ? '#f0a020' : undefined },
-  { k: 'n', label: '总带宽 ↓/↑', v: `${fmtBytes(d.value.net_in || 0, true)} / ${fmtBytes(d.value.net_out || 0, true)}` },
+  { k: 'n', label: '总带宽', v: `↓ ${fmtBytes(d.value.net_in || 0, true)}  ↑ ${fmtBytes(d.value.net_out || 0, true)}` },
 ])
 const cards = computed(() => (d.value.cards || []).filter((c: any) => {
   if (q.value && !(c.name + c.ip).toLowerCase().includes(q.value.toLowerCase())) return false

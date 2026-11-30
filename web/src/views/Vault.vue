@@ -72,7 +72,7 @@ const cols = [
   { title: '用户名', key: 'username', render: (r: any) => h('b', { class: 'mono' }, r.username) },
   { title: '名称', key: 'name' },
   { title: '服务器 / 应用', key: 'sa', render: (r: any) => [sname(r.server_id), aname(r.app_id)].filter(Boolean).join(' / ') || '-' },
-  { title: '最近改密', key: 'rot', width: 170, render: (r: any) => h('span', { style: due(r) ? 'color:#f0a020' : '' }, fmtTime(r.last_rotated_at) + (due(r) ? ' 需改密' : '')) },
+  { title: '最近改密', key: 'rot', width: 190, render: (r: any) => h('span', { style: 'white-space:nowrap;' + (due(r) ? 'color:#f0a020' : '') }, fmtTime(r.last_rotated_at).slice(0, 16) + (due(r) ? ' 需改密' : '')) },
   { title: '操作', key: 'a', width: 250, render: (r: any) => h(NSpace, { size: 4 }, () => [
     (r.kind === 'ssh_pwd' || r.kind === 'ssh_key') && r.server_id ? h(NButton, { size: 'tiny', secondary: true, onClick: () => openSSH(r.server_id, r.id) }, () => 'SSH') : null,
     r.kind === 'rdp' && r.server_id ? h(NButton, { size: 'tiny', secondary: true, onClick: () => openRDP(r.server_id, r.id) }, () => 'RDP') : null,
