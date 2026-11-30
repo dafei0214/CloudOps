@@ -6,7 +6,7 @@
     </div>
     <n-empty v-if="info.installed === false" description="该服务器未安装 Docker" style="padding:40px 0" />
     <n-alert v-else-if="info.running === false" type="warning" title="Docker 未运行" :bordered="false">{{ info.error }}</n-alert>
-    <n-data-table v-else :columns="cols" :data="list" :row-key="(r: any) => r.id" size="small" :loading="loading && !list.length" :scroll-x="1200" />
+    <n-data-table v-else :columns="cols" :data="list" :row-key="(r: any) => r.id" size="small" :loading="loading && !list.length" :scroll-x="1160" />
 
     <n-modal v-model:show="logs.show" preset="card" :title="'容器日志：' + logs.name" style="width:min(1100px,94vw)">
       <template #header-extra>
@@ -47,14 +47,14 @@ async function loadLogs() {
 }
 const stateTag = (s: string) => ({ running: ['success', '运行中'], exited: ['default', '已停止'], paused: ['warning', '已暂停'], restarting: ['warning', '重启中'], dead: ['error', '异常'], created: ['default', '已创建'] } as any)[s] || ['default', s]
 const cols = [
-  { title: '容器', key: 'name', width: 170, fixed: 'left' as const, render: (r: any) => h('div', [h('b', r.name), h('div', { class: 'mono muted', style: 'font-size:11px' }, r.id)]) },
-  { title: '镜像', key: 'image', width: 200, ellipsis: { tooltip: true as const }, render: (r: any) => h('span', { class: 'mono', style: 'font-size:12px' }, r.image) },
-  { title: '状态', key: 'state', width: 150, render: (r: any) => h('div', [h(NTag, { size: 'small', bordered: false, type: stateTag(r.state)[0] }, () => stateTag(r.state)[1]), h('div', { class: 'muted', style: 'font-size:11px' }, r.status)]) },
-  { title: '端口', key: 'ports', width: 220, ellipsis: { tooltip: true as const }, render: (r: any) => h('span', { class: 'mono', style: 'font-size:12px' }, r.ports || '-') },
-  { title: 'CPU', key: 'cpu', width: 80, render: (r: any) => r.cpu || '-' },
-  { title: '内存', key: 'mem', width: 170, render: (r: any) => r.mem ? `${r.mem}（${r.mem_perc}）` : '-' },
-  { title: '网络 I/O', key: 'net_io', width: 150, render: (r: any) => r.net_io || '-' },
-  { title: '操作', key: 'act', width: 240, render: (r: any) => h(NSpace, { size: 2 }, () => [
+  { title: '容器', key: 'name', width: 160, fixed: 'left' as const, render: (r: any) => h('div', [h('b', r.name), h('div', { class: 'mono muted', style: 'font-size:11px' }, r.id)]) },
+  { title: '镜像', key: 'image', minWidth: 150, ellipsis: { tooltip: true as const }, render: (r: any) => h('span', { class: 'mono', style: 'font-size:12px' }, r.image) },
+  { title: '状态', key: 'state', width: 130, render: (r: any) => h('div', [h(NTag, { size: 'small', bordered: false, type: stateTag(r.state)[0] }, () => stateTag(r.state)[1]), h('div', { class: 'muted', style: 'font-size:11px' }, r.status)]) },
+  { title: '端口', key: 'ports', width: 170, ellipsis: { tooltip: true as const }, render: (r: any) => h('span', { class: 'mono', style: 'font-size:12px' }, r.ports || '-') },
+  { title: 'CPU', key: 'cpu', width: 70, render: (r: any) => r.cpu || '-' },
+  { title: '内存', key: 'mem', width: 150, render: (r: any) => r.mem ? `${r.mem}（${r.mem_perc}）` : '-' },
+  { title: '网络 I/O', key: 'net_io', width: 130, render: (r: any) => r.net_io || '-' },
+  { title: '操作', key: 'act', width: 200, render: (r: any) => h(NSpace, { size: 2 }, () => [
     r.state !== 'running' && r.state !== 'paused' ? h(NButton, { size: 'tiny', quaternary: true, type: 'primary', loading: busy.value === r.id + 'start', onClick: () => act(r, 'start') }, () => '启动') : null,
     r.state === 'running' ? h(NPopconfirm, { onPositiveClick: () => act(r, 'stop') }, { trigger: () => h(NButton, { size: 'tiny', quaternary: true, type: 'warning' }, () => '停止'), default: () => `停止容器 ${r.name}？` }) : null,
     r.state === 'running' || r.state === 'paused' ? h(NPopconfirm, { onPositiveClick: () => act(r, 'restart') }, { trigger: () => h(NButton, { size: 'tiny', quaternary: true }, () => '重启'), default: () => `重启容器 ${r.name}？` }) : null,
