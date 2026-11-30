@@ -41,14 +41,14 @@ func Validate(spec string) error {
 	return nil
 }
 
-// NextRuns previews the next n fire times of spec.
-func NextRuns(spec string, n int) []time.Time {
+// NextRuns previews the next n fire times of spec in loc.
+func NextRuns(spec string, n int, loc *time.Location) []time.Time {
 	sch, err := parser.Parse(strings.TrimSpace(spec))
 	if err != nil {
 		return nil
 	}
 	out := []time.Time{}
-	t := time.Now()
+	t := time.Now().In(loc)
 	for i := 0; i < n; i++ {
 		t = sch.Next(t)
 		if t.IsZero() {
@@ -77,6 +77,7 @@ type Scheduler struct {
 	vault *vault.Vault
 	set   *settings.Store
 	c     *rcron.Cron
+	loc   *time.Location
 
 	mu      sync.Mutex
 	entries map[uint]rcron.EntryID
@@ -84,8 +85,36 @@ type Scheduler struct {
 }
 
 func New(db *gorm.DB, h *hub.Hub, v *vault.Vault, s *settings.Store) *Scheduler {
-	return &Scheduler{db: db, hub: h, vault: v, set: s, c: rcron.New(rcron.WithParser(parser), rcron.WithLocation(time.Local)),
+	loc, _ := s.Location()
+	return &Scheduler{db: db, hub: h, vault: v, set: s, loc: loc, c: rcron.New(rcron.WithParser(parser), rcron.WithLocation(loc)),
 		entries: map[uint]rcron.EntryID{}, running: map[uint]bool{}}
+}
+
+// Location is the zone cron expressions are evaluated in.
+func (s *Scheduler) Location() *time.Location {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loc
+}
+
+// SetLocation re-schedules every task in a new zone (系统设置 → 时区).
+func (s *Scheduler) SetLocation(loc *time.Location) {
+	s.mu.Lock()
+	old := s.c
+	s.c = rcron.New(rcron.WithParser(parser), rcron.WithLocation(loc))
+	s.loc = loc
+	s.entries = map[uint]rcron.EntryID{}
+	s.mu.Unlock()
+	<-old.Stop().Done()
+	var tasks []model.CronTask
+	s.db.Where("enabled = ?", true).Find(&tasks)
+	for i := range tasks {
+		s.Reload(&tasks[i])
+	}
+	s.mu.Lock()
+	s.c.Start()
+	s.mu.Unlock()
+	log.Printf("scheduler: time zone set to %s, %d task(s) rescheduled", loc, len(tasks))
 }
 
 // Start marks runs interrupted by a restart as failed and schedules all enabled tasks.
@@ -99,11 +128,18 @@ func (s *Scheduler) Start() {
 	for i := range tasks {
 		s.Reload(&tasks[i])
 	}
+	s.mu.Lock()
 	s.c.Start()
-	log.Printf("scheduler: %d task(s) scheduled", len(tasks))
+	s.mu.Unlock()
+	log.Printf("scheduler: %d task(s) scheduled (time zone %s)", len(tasks), s.loc)
 }
 
-func (s *Scheduler) Stop() { <-s.c.Stop().Done() }
+func (s *Scheduler) Stop() {
+	s.mu.Lock()
+	c := s.c
+	s.mu.Unlock()
+	<-c.Stop().Done()
+}
 
 // Reload (re)schedules one task after it was created, edited or toggled.
 func (s *Scheduler) Reload(t *model.CronTask) {
@@ -137,8 +173,8 @@ func (s *Scheduler) Remove(id uint) {
 // NextRun returns the scheduled next fire time (nil when not scheduled).
 func (s *Scheduler) NextRun(id uint) *time.Time {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	e, ok := s.entries[id]
-	s.mu.Unlock()
 	if !ok {
 		return nil
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -17,6 +18,9 @@ func opSvcList(a *Agent, raw json.RawMessage) (any, error) {
 	}
 	units, err := runCmd(20*time.Second, "systemctl", "list-units", "--type=service", "--all", "--no-legend", "--plain", "--no-pager")
 	if err != nil {
+		if strings.Contains(err.Error(), "not been booted with systemd") || strings.Contains(err.Error(), "Failed to connect to bus") {
+			return nil, errors.New("此系统未以 systemd 启动（例如容器环境），暂不支持服务管理")
+		}
 		return nil, err
 	}
 	files, _ := runCmd(20*time.Second, "systemctl", "list-unit-files", "--type=service", "--no-legend", "--no-pager")

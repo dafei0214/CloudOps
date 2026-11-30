@@ -75,7 +75,11 @@ func opDockerPs(a *Agent, raw json.RawMessage) (any, error) {
 	}
 	ver, err := runCmd(10*time.Second, "docker", "version", "--format", "{{.Server.Version}}")
 	if err != nil {
-		return map[string]any{"installed": true, "running": false, "error": err.Error()}, nil
+		msg := err.Error()
+		if strings.Contains(msg, "docker daemon") || strings.Contains(msg, "docker API") || strings.Contains(msg, "docker.sock") {
+			msg = "Docker 守护进程未运行或无法访问 /var/run/docker.sock（可在「服务」中启动 docker）。原始信息：" + msg
+		}
+		return map[string]any{"installed": true, "running": false, "error": msg}, nil
 	}
 	out, err := runCmd(20*time.Second, "docker", "ps", "-a", "--no-trunc", "--format", "{{json .}}")
 	if err != nil {

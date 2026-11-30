@@ -3,7 +3,7 @@
     <n-layout-sider bordered :width="208" :collapsed-width="64" collapse-mode="width" :collapsed="collapsed" show-trigger @collapse="collapsed=true" @expand="collapsed=false">
       <div class="brand" @click="$router.push('/dashboard')">
         <svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#18a058"/><path d="M8 20l5-8 4 6 3-4 4 6" stroke="white" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span v-if="!collapsed">CloudOps</span>
+        <span v-if="!collapsed" class="site">{{ site.name }}</span>
       </div>
       <n-menu :options="menu" :value="active" :collapsed="collapsed" :collapsed-width="64" @update:value="go" />
     </n-layout-sider>
@@ -27,23 +27,24 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NLayout, NLayoutSider, NLayoutHeader, NLayoutContent, NMenu, NButton, NDropdown } from 'naive-ui'
-import { useAuth, roleNames } from '../store'
+import { useAuth, useSite, roleNames } from '../store'
 
 defineProps<{ dark: boolean }>()
 const emit = defineEmits(['update:dark'])
-const auth = useAuth()
+const auth = useAuth(), site = useSite()
 const route = useRoute(), router = useRouter()
 const collapsed = ref(false)
 
 const menu = computed(() => {
   const m: any[] = []
   const r = auth.user?.role
-  if (r !== 'auditor') m.push({ label: '总览大屏', key: '/dashboard' }, { label: '服务器', key: '/servers' }, { label: '应用系统', key: '/apps' })
+  if (r !== 'auditor') m.push({ label: '总览大屏', key: '/dashboard' }, { label: '服务器', key: '/servers' }, { label: '应用系统', key: '/apps' }, { label: '站点监控', key: '/probes' })
   if (r === 'admin' || r === 'operator') m.push({ label: '账号保险箱', key: '/vault' })
   if (r === 'admin') m.push({ label: '批量命令', key: '/batch' })
+  if (r === 'admin' || r === 'auditor') m.push({ label: '计划任务', key: '/cron' })
   if (r !== 'auditor') m.push({ label: '告警中心', key: '/alerts' })
   if (r === 'admin' || r === 'auditor') m.push({ label: '会话与审计', key: '/audit' })
-  if (r === 'admin') m.push({ label: '用户与权限', key: '/users' })
+  if (r === 'admin') m.push({ label: '用户与权限', key: '/users' }, { label: '系统设置', key: '/settings' })
   return m
 })
 const active = computed(() => '/' + (route.path.split('/')[1] || 'dashboard'))
@@ -56,6 +57,7 @@ function onUser(k: string) {
 
 <style scoped>
 .brand { height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 18px; font-weight: 700; font-size: 17px; cursor: pointer; }
+.site { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .header { height: 56px; display: flex; align-items: center; padding: 0 16px 0 24px; gap: 6px; }
 .title { font-size: 16px; font-weight: 600; }
 </style>

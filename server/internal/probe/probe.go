@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -322,7 +323,7 @@ func (e *Engine) record(p *model.Probe, r Result) {
 		days := time.Until(*r.CertExpire).Hours() / 24
 		if days < float64(p.CertWarnDays) {
 			if e.cert[p.ID] == 0 {
-				msg := fmt.Sprintf("[告警] %s · %s：SSL 证书将于 %s 到期（剩余 %.0f 天）", ruleCert, p.Name, r.CertExpire.Local().Format("2006-01-02"), days)
+				msg := fmt.Sprintf("[告警] %s · %s：SSL 证书将于 %s 到期（剩余 %d 天）", ruleCert, p.Name, r.CertExpire.Local().Format("2006-01-02"), int(math.Floor(days)))
 				if days < 0 {
 					msg = fmt.Sprintf("[告警] %s · %s：SSL 证书已于 %s 过期", ruleCert, p.Name, r.CertExpire.Local().Format("2006-01-02"))
 				}

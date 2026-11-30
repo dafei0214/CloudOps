@@ -16,9 +16,14 @@ func TestValidateAndNext(t *testing.T) {
 			t.Fatalf("%q accepted", bad)
 		}
 	}
-	next := NextRuns("30 2 * * *", 3)
+	sh, _ := time.LoadLocation("Asia/Shanghai")
+	next := NextRuns("30 2 * * *", 3, sh)
 	if len(next) != 3 || next[0].Hour() != 2 || next[0].Minute() != 30 || next[1].Sub(next[0]) != 24*time.Hour {
 		t.Fatalf("%v", next)
+	}
+	ny, _ := time.LoadLocation("America/New_York")
+	if n := NextRuns("30 2 * * *", 1, ny); n[0].In(ny).Hour() != 2 || n[0].In(sh).Hour() == 2 {
+		t.Fatalf("zone not applied: %v", n)
 	}
 }
 

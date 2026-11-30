@@ -2,13 +2,16 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/cloudops/cloudops/internal/auth"
 	"github.com/cloudops/cloudops/internal/settings"
 )
 
 func (a *API) getSettings(w http.ResponseWriter, r *http.Request, c *auth.Claims) {
-	ok(w, map[string]any{"settings": a.set.All(), "your_ip": clientIP(r), "default_session_minutes": int(a.cfg.TokenTTL.Minutes())})
+	host := settings.LocalZoneName()
+	ok(w, map[string]any{"settings": a.set.All(), "your_ip": clientIP(r), "default_session_minutes": int(a.cfg.TokenTTL.Minutes()),
+		"host_timezone": settings.ZoneLabel(time.Local, host)})
 }
 
 func (a *API) putSettings(w http.ResponseWriter, r *http.Request, c *auth.Claims) {
@@ -32,9 +35,14 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request, c *auth.Claims
 			return
 		}
 	}
+	oldTZ := a.set.Get(settings.Timezone)
 	if err := a.set.Set(req); err != nil {
 		fail(w, 500, err.Error())
 		return
+	}
+	if a.set.Get(settings.Timezone) != oldTZ {
+		loc, _ := a.set.Location()
+		a.sched.SetLocation(loc)
 	}
 	a.audit(r, c, "settings_update", "", req)
 	ok(w, a.set.All())
@@ -42,5 +50,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request, c *auth.Claims
 
 // publicSettings is read by the login page before authentication.
 func (a *API) publicSettings(w http.ResponseWriter, r *http.Request) {
-	ok(w, map[string]string{"site_name": a.set.Get(settings.SiteName)})
+	loc, name := a.set.Location()
+	_, off := time.Now().In(loc).Zone()
+	ok(w, map[string]any{"site_name": a.set.Get(settings.SiteName), "timezone": name, "tz_offset": off, "tz_label": settings.ZoneLabel(loc, name)})
 }

@@ -1,7 +1,7 @@
 <template>
   <n-modal v-model:show="show" preset="dialog" title="二次验证" :mask-closable="false" positive-text="验证" negative-text="取消"
     @positive-click="submit" @negative-click="cancel" @close="cancel">
-    <p class="muted" style="margin-top:0">该操作属于高危操作（查看明文、删除、改密、接管桌面），需要重新验证身份，10 分钟内有效。</p>
+    <p class="muted" style="margin-top:0">该操作属于高危操作（查看明文、改密、接管桌面，或修改服务器上的文件、进程、服务、防火墙等），需要重新验证身份，10 分钟内有效。</p>
     <n-input v-if="auth.user?.mfa_enabled" v-model:value="otp" placeholder="6 位动态口令" maxlength="6" @keyup.enter="submit" />
     <n-input v-else v-model:value="pw" type="password" show-password-on="click" placeholder="当前登录密码" @keyup.enter="submit" />
   </n-modal>

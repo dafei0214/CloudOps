@@ -13,3 +13,5 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC"
 .fs-body { flex: 1; position: relative; overflow: hidden; }
 pre.out { white-space: pre-wrap; word-break: break-all; max-height: 360px; overflow: auto; margin: 0; font-size: 12px; }
 #app > .n-config-provider, #app > div { height: 100%; }
+
+.nowrap { white-space: nowrap; }

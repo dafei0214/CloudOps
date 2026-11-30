@@ -2,6 +2,7 @@ package agent
 
 import (
 	"archive/zip"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -256,6 +257,19 @@ func TestArchiveRoundTripAndZipSlip(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "escaped.txt")); err == nil {
 		t.Fatal("file escaped")
+	}
+}
+
+func TestLsMode(t *testing.T) {
+	cases := map[fs.FileMode]string{fs.ModeDir | 0o755: "drwxr-xr-x", fs.ModeSymlink | 0o777: "lrwxrwxrwx", 0o644: "-rw-r--r--",
+		fs.ModeSetuid | 0o755: "-rwsr-xr-x", fs.ModeDir | fs.ModeSticky | 0o777: "drwxrwxrwt", fs.ModeSetgid | 0o640: "-rw-r-S---"}
+	for m, want := range cases {
+		if got := lsMode(m); got != want {
+			t.Fatalf("%v: %s want %s", m, got, want)
+		}
+	}
+	if octalPerm(fs.ModeDir|fs.ModeSticky|0o777) != "1777" || octalPerm(fs.ModeSetuid|0o755) != "4755" {
+		t.Fatal("octalPerm")
 	}
 }
 

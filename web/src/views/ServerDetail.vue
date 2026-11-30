@@ -13,6 +13,8 @@
       </template>
     </div>
 
+    <n-tabs v-model:value="tab" type="line" animated class="detail-tabs">
+      <n-tab-pane name="overview" tab="概览" display-directive="show">
     <n-grid :cols="4" :x-gap="12" :y-gap="12" responsive="screen" item-responsive>
       <n-gi span="4 l:1">
         <n-card size="small" title="基本信息">
@@ -26,7 +28,9 @@
             <n-descriptions-item label="到期">{{ s.expire_at ? fmtTime(s.expire_at).slice(0,10) : '-' }}</n-descriptions-item>
             <n-descriptions-item label="负责人">{{ s.owner || '-' }}</n-descriptions-item>
             <n-descriptions-item label="运行时长">{{ fmtUptime(m?.uptime) }}</n-descriptions-item>
-            <n-descriptions-item label="Agent">{{ s.agent_version || '未安装' }}</n-descriptions-item>
+            <n-descriptions-item label="Agent">{{ s.agent_version || '未安装' }}
+              <n-button v-if="auth.isAdmin && live.online && s.agent_version && latest.version && !verGte(s.agent_version, latest.version)" size="tiny" type="warning" secondary
+                :loading="upgrading" style="margin-left:6px" @click="upgradeAgent">升级到 {{ latest.version }}</n-button></n-descriptions-item>
             <n-descriptions-item label="连接方式">{{ ({ agent: '仅经 Agent 隧道', direct: '直连 IP' } as any)[s.connect_via] || '自动（Agent 在线时走隧道）' }}</n-descriptions-item>
             <n-descriptions-item v-if="s.os_type !== 'windows'" label="SSH 指纹"><span class="mono" style="font-size:11px;word-break:break-all">{{ s.ssh_host_key || '首次连接时记录' }}</span></n-descriptions-item>
             <n-descriptions-item label="最后在线">{{ live.online ? '现在' : fmtTime(s.last_seen_at) }}</n-descriptions-item>
@@ -101,6 +105,19 @@
         </n-card>
       </n-gi>
     </n-grid>
+      </n-tab-pane>
+      <template v-if="auth.canPriv">
+        <n-tab-pane v-for="t in opsTabs" :key="t.name" :name="t.name" :tab="t.label" display-directive="show:lazy">
+          <OpsGate :online="!!live.online" :version="s.agent_version" :min="latest.min_ops_version || '0.3.0'" :upgrading="upgrading" @upgrade="upgradeAgent">
+            <FileManager v-if="t.name === 'files'" :server-id="id" :os-type="s.os_type" />
+            <ProcessPanel v-else-if="t.name === 'procs'" :server-id="id" />
+            <ServicePanel v-else-if="t.name === 'services'" :server-id="id" />
+            <DockerPanel v-else-if="t.name === 'docker'" :server-id="id" />
+            <SecurityPanel v-else-if="t.name === 'security'" :server-id="id" :os-type="s.os_type" />
+          </OpsGate>
+        </n-tab-pane>
+      </template>
+    </n-tabs>
   </div>
 </template>
 
@@ -108,10 +125,16 @@
 import { computed, ref, watch } from 'vue'
 import { usePolling } from '../api/poll'
 import { useRoute } from 'vue-router'
-import { NGrid, NGi, NCard, NTag, NButton, NDescriptions, NDescriptionsItem, NRadioGroup, NRadioButton, NTable, NSpace, NEmpty, NInput, useMessage } from 'naive-ui'
+import { NGrid, NGi, NCard, NTag, NButton, NDescriptions, NDescriptionsItem, NRadioGroup, NRadioButton, NTable, NSpace, NEmpty, NInput, NTabs, NTabPane, useMessage } from 'naive-ui'
 import Chart from '../components/Chart.vue'
 import UsageBar from '../components/UsageBar.vue'
-import { get, post, fmtBytes, fmtTime, fmtUptime } from '../api/http'
+import OpsGate from '../components/server/OpsGate.vue'
+import FileManager from '../components/server/FileManager.vue'
+import ProcessPanel from '../components/server/ProcessPanel.vue'
+import ServicePanel from '../components/server/ServicePanel.vue'
+import DockerPanel from '../components/server/DockerPanel.vue'
+import SecurityPanel from '../components/server/SecurityPanel.vue'
+import { get, post, fmtBytes, fmtTime, fmtUptime, verGte } from '../api/http'
 import { openSSH, openRDP, openDesktop, openApp } from '../api/connect'
 import { useAuth, appTypes, credKinds } from '../store'
 
@@ -122,6 +145,14 @@ const points = ref<any[]>([]), range = ref('live')
 const cmd = ref(''), out = ref(''), running = ref(false)
 
 const m = computed(() => live.value?.metrics)
+const tab = ref('overview'), latest = ref<any>({}), upgrading = ref(false)
+const opsTabs = [{ name: 'files', label: '文件' }, { name: 'procs', label: '进程' }, { name: 'services', label: '服务' }, { name: 'docker', label: 'Docker' }, { name: 'security', label: '安全' }]
+get('/api/agents/latest').then(r => latest.value = r).catch(() => {})
+async function upgradeAgent() {
+  upgrading.value = true
+  try { const r = await post(`/api/servers/${id}/agent-upgrade`); msg.success(r.message + '，约 10 秒后重新上线', { duration: 6000 }) }
+  catch (e: any) { msg.error(e.message) } finally { upgrading.value = false }
+}
 async function load() {
   try {
     const r = await get('/api/servers/' + id)
@@ -161,6 +192,7 @@ function enterApp(a: any) { openApp(a.id, m => msg.error(m)) }
 </script>
 
 <style scoped>
+.detail-tabs :deep(.n-tabs-nav) { margin-bottom: 12px; }
 .row { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; }
 .row .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

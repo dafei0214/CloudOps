@@ -1,5 +1,7 @@
 // Thin fetch wrapper: JSON in/out, bearer token, step-up (428) handling.
 import { useAuth } from '../store'
+import { fmtTime, fmtInZone } from './time'
+export { fmtTime, fmtInZone }
 
 export class ApiError extends Error {
   status: number
@@ -9,6 +11,8 @@ export class ApiError extends Error {
 type StepUpHandler = () => Promise<boolean>
 let stepUpHandler: StepUpHandler | null = null
 export function onStepUp(h: StepUpHandler) { stepUpHandler = h }
+// requestStepUp shows the re-verification dialog (used by XHR uploads).
+export async function requestStepUp() { return stepUpHandler ? stepUpHandler() : false }
 
 export async function api<T = any>(method: string, url: string, body?: any, retry = true): Promise<T> {
   const auth = useAuth()
@@ -56,10 +60,13 @@ export function fmtUptime(s: number) {
   return d > 0 ? `${d}天${h}小时` : h > 0 ? `${h}小时${m}分` : `${m}分`
 }
 
-export function fmtTime(t?: string | null) {
-  if (!t) return '-'
-  const d = new Date(t)
-  if (d.getFullYear() < 2000) return '-'
-  const p = (x: number) => String(x).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+
+// verGte compares dotted versions: verGte('0.10.0', '0.3.0') === true
+export function verGte(v: string | undefined, min: string) {
+  const a = (v || '0').split(/[.-]/).map(x => parseInt(x) || 0), b = min.split('.').map(x => parseInt(x) || 0)
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0)
+  return true
 }
+
+
+export function fmtUnix(sec?: number) { return sec ? fmtTime(new Date(sec * 1000).toISOString()) : '-' }

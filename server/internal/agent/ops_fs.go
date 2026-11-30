@@ -66,8 +66,8 @@ func absPath(p string) (string, error) {
 
 func entryFor(dir string, info fs.FileInfo) fsEntry {
 	p := filepath.Join(dir, info.Name())
-	e := fsEntry{Name: info.Name(), Path: p, Dir: info.IsDir(), Size: info.Size(), Perm: fmt.Sprintf("%04o", info.Mode().Perm()),
-		Mode: info.Mode().String(), MTime: info.ModTime().Unix()}
+	e := fsEntry{Name: info.Name(), Path: p, Dir: info.IsDir(), Size: info.Size(), Perm: octalPerm(info.Mode()),
+		Mode: lsMode(info.Mode()), MTime: info.ModTime().Unix()}
 	e.Owner, e.Group = fileOwner(info)
 	if info.Mode()&fs.ModeSymlink != 0 {
 		e.Link = true
@@ -83,6 +83,62 @@ func entryFor(dir string, info fs.FileInfo) fsEntry {
 		e.Size = 0
 	}
 	return e
+}
+
+// lsMode renders a mode the way `ls -l` does ("drwxr-sr-x", "lrwxrwxrwx").
+func lsMode(m fs.FileMode) string {
+	t := byte('-')
+	switch {
+	case m&fs.ModeDir != 0:
+		t = 'd'
+	case m&fs.ModeSymlink != 0:
+		t = 'l'
+	case m&fs.ModeNamedPipe != 0:
+		t = 'p'
+	case m&fs.ModeSocket != 0:
+		t = 's'
+	case m&fs.ModeCharDevice != 0:
+		t = 'c'
+	case m&fs.ModeDevice != 0:
+		t = 'b'
+	}
+	b := []byte{t}
+	const rwx = "rwxrwxrwx"
+	for i := 0; i < 9; i++ {
+		if m&(1<<uint(8-i)) != 0 {
+			b = append(b, rwx[i])
+		} else {
+			b = append(b, '-')
+		}
+	}
+	special := func(idx int, flag fs.FileMode, set, unset byte) {
+		if m&flag != 0 {
+			if b[idx] == 'x' {
+				b[idx] = set
+			} else {
+				b[idx] = unset
+			}
+		}
+	}
+	special(3, fs.ModeSetuid, 's', 'S')
+	special(6, fs.ModeSetgid, 's', 'S')
+	special(9, fs.ModeSticky, 't', 'T')
+	return string(b)
+}
+
+// octalPerm includes the setuid/setgid/sticky digit when set ("4755").
+func octalPerm(m fs.FileMode) string {
+	p := uint32(m.Perm())
+	if m&fs.ModeSetuid != 0 {
+		p |= 0o4000
+	}
+	if m&fs.ModeSetgid != 0 {
+		p |= 0o2000
+	}
+	if m&fs.ModeSticky != 0 {
+		p |= 0o1000
+	}
+	return fmt.Sprintf("%04o", p)
 }
 
 func opFsList(a *Agent, raw json.RawMessage) (any, error) {

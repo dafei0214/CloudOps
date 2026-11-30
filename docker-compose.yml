@@ -12,6 +12,7 @@ services:
       CLOUDOPS_GUACD: guacd:4822
       CLOUDOPS_GUACD_RECORD_DIR: /data/recordings
       # RDP through the agent tunnel: guacd connects back to this container
+      TZ: ${CLOUDOPS_TZ:-Asia/Shanghai}   # platform clock (logs; default zone for scheduled tasks)
       CLOUDOPS_TUNNEL_BIND: 0.0.0.0
       CLOUDOPS_TUNNEL_HOST: server
     volumes:

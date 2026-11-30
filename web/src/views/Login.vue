@@ -3,7 +3,7 @@
     <n-card class="login" :bordered="false">
       <div class="logo">
         <svg viewBox="0 0 32 32" width="40" height="40"><rect width="32" height="32" rx="8" fill="#18a058"/><path d="M8 20l5-8 4 6 3-4 4 6" stroke="white" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <div><div class="t">CloudOps</div><div class="muted s">云服务器运维平台</div></div>
+        <div><div class="t">{{ site.name }}</div><div class="muted s">云服务器运维平台</div></div>
       </div>
       <n-form @submit.prevent="submit">
         <n-form-item label="用户名"><n-input v-model:value="f.username" placeholder="admin" :disabled="needOtp" /></n-form-item>
@@ -20,11 +20,11 @@ import { reactive, ref, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { NCard, NForm, NFormItem, NInput, NButton, useMessage } from 'naive-ui'
 import { post } from '../api/http'
-import { useAuth } from '../store'
+import { useAuth, useSite } from '../store'
 
 const f = reactive({ username: '', password: '', otp: '' })
 const needOtp = ref(false), loading = ref(false), otpRef = ref()
-const msg = useMessage(), router = useRouter(), auth = useAuth()
+const msg = useMessage(), router = useRouter(), auth = useAuth(), site = useSite()
 
 async function submit() {
   if (loading.value) return

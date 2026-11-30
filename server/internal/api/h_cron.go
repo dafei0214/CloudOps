@@ -208,5 +208,5 @@ func (a *API) cronPreview(w http.ResponseWriter, r *http.Request, c *auth.Claims
 		fail(w, 400, err.Error())
 		return
 	}
-	ok(w, map[string]any{"next": cron.NextRuns(req.Spec, 5)})
+	ok(w, map[string]any{"next": cron.NextRuns(req.Spec, 5, a.sched.Location())})
 }

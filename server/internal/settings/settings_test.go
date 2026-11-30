@@ -1,6 +1,19 @@
 package settings
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
+
+func TestZoneLabel(t *testing.T) {
+	sh, _ := time.LoadLocation("Asia/Shanghai")
+	if got := ZoneLabel(sh, "Asia/Shanghai"); got != "Asia/Shanghai (UTC+08:00)" {
+		t.Fatal(got)
+	}
+	if got := ZoneLabel(time.UTC, "UTC"); got != "UTC+00:00" {
+		t.Fatal(got)
+	}
+}
 
 func TestAllowlist(t *testing.T) {
 	list, err := ParseAllowlist("203.0.113.8  # office\n10.0.0.0/8, 2001:db8::/32\n")
@@ -26,7 +39,10 @@ func TestValidate(t *testing.T) {
 	if err := Validate(good); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []map[string]string{{SiteName: ""}, {SessionMinutes: "5"}, {UploadMaxMB: "0"}, {BackupDirLinux: "data"},
+	if err := Validate(map[string]string{Timezone: "America/New_York"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []map[string]string{{Timezone: "Mars/Olympus"}, {SiteName: ""}, {SessionMinutes: "5"}, {UploadMaxMB: "0"}, {BackupDirLinux: "data"},
 		{BackupDirWin: "Backup"}, {"unknown": "x"}, {IPAllowlist: "not-an-ip"}} {
 		if Validate(bad) == nil {
 			t.Fatalf("%v accepted", bad)

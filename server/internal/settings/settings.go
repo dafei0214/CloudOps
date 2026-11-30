@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +24,7 @@ const (
 	UploadMaxMB    = "upload_max_mb"
 	BackupDirLinux = "backup_dir_linux"
 	BackupDirWin   = "backup_dir_windows"
+	Timezone       = "timezone" // IANA name for scheduled tasks; empty = platform host zone
 )
 
 var defaults = map[string]string{
@@ -31,6 +34,7 @@ var defaults = map[string]string{
 	UploadMaxMB:    "2048",
 	BackupDirLinux: "/var/backups/cloudops",
 	BackupDirWin:   `C:\CloudOpsBackup`,
+	Timezone:       "",
 }
 
 type Store struct {
@@ -113,6 +117,12 @@ func Validate(m map[string]string) error {
 			if v == "" || !strings.HasPrefix(v, "/") {
 				return errors.New("Linux 备份目录必须是绝对路径")
 			}
+		case Timezone:
+			if v != "" {
+				if _, err := time.LoadLocation(v); err != nil {
+					return fmt.Errorf("未知时区: %q（示例 Asia/Shanghai、America/New_York、UTC）", v)
+				}
+			}
 		case BackupDirWin:
 			if len(v) < 3 || v[1] != ':' {
 				return errors.New(`Windows 备份目录必须是绝对路径，如 D:\Backup`)
@@ -193,6 +203,49 @@ func AllowedBy(list []netip.Prefix, ip string) bool {
 		}
 	}
 	return false
+}
+
+// Location is the zone scheduled tasks run in, with its IANA name ("" when
+// the host zone has no discoverable name).
+func (s *Store) Location() (*time.Location, string) {
+	if name := strings.TrimSpace(s.Get(Timezone)); name != "" {
+		if loc, err := time.LoadLocation(name); err == nil {
+			return loc, name
+		}
+	}
+	return time.Local, LocalZoneName()
+}
+
+// LocalZoneName finds the IANA name of the host zone (TZ, /etc/timezone or
+// the /etc/localtime symlink); "" if unknown.
+func LocalZoneName() string {
+	if n := time.Local.String(); n != "Local" {
+		return n
+	}
+	valid := func(n string) bool { _, err := time.LoadLocation(n); return n != "" && err == nil }
+	if b, err := os.ReadFile("/etc/timezone"); err == nil && valid(strings.TrimSpace(string(b))) {
+		return strings.TrimSpace(string(b))
+	}
+	if p, err := filepath.EvalSymlinks("/etc/localtime"); err == nil {
+		if i := strings.Index(p, "zoneinfo/"); i >= 0 && valid(p[i+9:]) {
+			return p[i+9:]
+		}
+	}
+	return ""
+}
+
+// ZoneLabel renders "Asia/Shanghai (UTC+08:00)".
+func ZoneLabel(loc *time.Location, name string) string {
+	_, off := time.Now().In(loc).Zone()
+	sign := "+"
+	if off < 0 {
+		sign, off = "-", -off
+	}
+	utc := fmt.Sprintf("UTC%s%02d:%02d", sign, off/3600, off%3600/60)
+	if name == "" || name == "UTC" {
+		return utc
+	}
+	return name + " (" + utc + ")"
 }
 
 // ResetAllowlist clears the allowlist (CLOUDOPS_RESET_ALLOWLIST=1 at startup).
