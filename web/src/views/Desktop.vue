@@ -59,7 +59,7 @@ async function connect() {
       c.getContext('2d')!.drawImage(bmp, 0, 0)
       bmp.close()
     }
-    ws.onclose = () => { state.value = '已断开' }
+    ws.onclose = (e: CloseEvent) => { state.value = e.reason || '已断开' }
   } catch (e: any) { state.value = '失败'; err.value = e.message; if (control.value) control.value = false }
 }
 function fitCanvas() {

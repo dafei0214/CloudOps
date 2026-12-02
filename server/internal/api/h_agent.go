@@ -156,7 +156,7 @@ func (a *API) agentDesktopWS(w http.ResponseWriter, r *http.Request) {
 	ds.AttachAgent(ws)
 }
 
-var safeFile = regexp.MustCompile(`^cloudops-agent-(linux|windows)-(amd64|arm64|386)(\.exe)?$`)
+var safeFile = regexp.MustCompile(`^cloudops-(agent-(linux|windows)-(amd64|arm64|386)(\.exe)?|client-windows-(amd64|386)\.exe)$`)
 
 func (a *API) agentDir() string {
 	for _, d := range []string{filepath.Join(a.cfg.DataDir, "agents"), "./dist/agents", "/app/agents"} {

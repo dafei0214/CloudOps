@@ -41,6 +41,8 @@ type API struct {
 	web     fs.FS
 	logins  *auth.FailLimiter
 	tunnels *tunnelRegistry
+	live    *liveRegistry
+	native  *nativeTokens
 	set     *settings.Store
 	sched   *cron.Scheduler
 	probes  *probe.Engine
@@ -87,7 +89,7 @@ var upgrader = websocket.Upgrader{
 func New(cfg *config.Config, db *gorm.DB, v *vault.Vault, signer *auth.Signer, h *hub.Hub, web fs.FS, svc Services) *API {
 	trustedNets = parseCIDRs(cfg.TrustedProxies)
 	a := &API{cfg: cfg, db: db, vault: v, signer: signer, tickets: auth.NewTicketStore(), hub: h, mux: http.NewServeMux(), web: web,
-		logins: auth.NewFailLimiter(10, 10*time.Minute), tunnels: newTunnelRegistry(),
+		logins: auth.NewFailLimiter(10, 10*time.Minute), tunnels: newTunnelRegistry(), live: newLiveRegistry(), native: &nativeTokens{m: map[string]*nativeGrant{}},
 		set: svc.Settings, sched: svc.Cron, probes: svc.Probes}
 	a.routes()
 	return a

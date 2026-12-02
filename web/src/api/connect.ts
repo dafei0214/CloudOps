@@ -23,3 +23,13 @@ export async function openApp(appId: number, onError: (m: string) => void) {
     onError(e.message)
   }
 }
+
+// Native RDP: the platform hands back a cloudops:// link that the Windows
+// client (cloudops-client.exe) handles by opening mstsc through the platform.
+export async function openNativeRDP(serverId: number, credentialId?: number) {
+  const r = await post<{ url: string }>('/api/connect/rdp-native', { server_id: serverId, credential_id: credentialId || 0 })
+  location.href = r.url
+}
+export const clientDownload = '/api/agent/download/cloudops-client-windows-amd64.exe'
+export function clientInstalled() { try { return localStorage.getItem('co_client') === '1' } catch { return false } }
+export function markClientInstalled() { try { localStorage.setItem('co_client', '1') } catch {} }

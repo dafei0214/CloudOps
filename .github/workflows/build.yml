@@ -12,7 +12,7 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: server/go.mod, cache-dependency-path: server/go.sum }
       - run: cd web && npm ci && npx vue-tsc --noEmit && npx vite build
-      - run: cd server && go vet ./... && GOOS=windows go vet ./internal/agent ./cmd/cloudops-agent
+      - run: cd server && go vet ./... && GOOS=windows go vet ./internal/agent ./cmd/cloudops-agent ./cmd/cloudops-client
       - run: make server agents
       - uses: actions/upload-artifact@v4
         with: { name: cloudops-${{ github.sha }}, path: dist/ }

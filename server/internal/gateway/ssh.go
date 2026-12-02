@@ -175,7 +175,13 @@ func (r *recorder) close() {
 
 // ProxySSH bridges an xterm.js WebSocket to an SSH shell, recording output
 // and passing each entered line to hook for auditing/blocking.
-func ProxySSH(ws *websocket.Conn, t SSHTarget, recPath string, hook CommandHook) error {
+// SSHControl lets the platform watch and end a running session.
+type SSHControl struct {
+	Out  func([]byte)  // every chunk of terminal output (live watchers)
+	Kill <-chan string // a reason received here ends the session
+}
+
+func ProxySSH(ws *websocket.Conn, t SSHTarget, recPath string, hook CommandHook, ctl *SSHControl) error {
 	var wmu sync.Mutex
 	send := func(mt int, b []byte) {
 		wmu.Lock()
@@ -213,6 +219,20 @@ func ProxySSH(ws *websocket.Conn, t SSHTarget, recPath string, hook CommandHook)
 	}
 	rec, _ := newRecorder(recPath, cols, rows)
 	defer rec.close()
+	if ctl != nil && ctl.Kill != nil {
+		done := make(chan struct{})
+		defer close(done)
+		go func() {
+			select {
+			case reason := <-ctl.Kill:
+				notice(reason)
+				rec.out([]byte("\r\n" + reason + "\r\n"))
+				_ = ws.Close()
+				_ = client.Close()
+			case <-done:
+			}
+		}()
+	}
 
 	go func() {
 		buf := make([]byte, 32*1024)
@@ -220,6 +240,9 @@ func ProxySSH(ws *websocket.Conn, t SSHTarget, recPath string, hook CommandHook)
 			n, err := stdout.Read(buf)
 			if n > 0 {
 				rec.out(buf[:n])
+				if ctl != nil && ctl.Out != nil {
+					ctl.Out(buf[:n])
+				}
 				send(websocket.BinaryMessage, buf[:n])
 			}
 			if err != nil {

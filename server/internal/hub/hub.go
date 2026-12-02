@@ -54,9 +54,8 @@ type Hub struct {
 	history     map[uint][]proto.Metrics
 	lastPersist map[uint]time.Time
 
-	pmu       sync.Mutex
-	pending   map[string]chan proto.ExecResult
-	opPending map[string]chan proto.OpResult
+	pmu   sync.Mutex
+	calls map[string]*call // in-flight requests by envelope ID
 
 	dmu      sync.Mutex
 	desktops map[uint]*DesktopStream // by server id
@@ -69,7 +68,7 @@ type Hub struct {
 func New(db *gorm.DB) *Hub {
 	return &Hub{db: db, agents: map[uint]*Agent{}, latest: map[uint]*proto.Metrics{},
 		history: map[uint][]proto.Metrics{}, lastPersist: map[uint]time.Time{},
-		pending: map[string]chan proto.ExecResult{}, opPending: map[string]chan proto.OpResult{}, desktops: map[uint]*DesktopStream{}, dsByID: map[string]*DesktopStream{}}
+		calls: map[string]*call{}, desktops: map[uint]*DesktopStream{}, dsByID: map[string]*DesktopStream{}}
 }
 
 func (h *Hub) Online(id uint) bool {
@@ -130,6 +129,7 @@ func (h *Hub) Serve(serverID uint, info proto.HostInfo, c *websocket.Conn) {
 		}
 		h.mu.Unlock()
 		_ = c.Close()
+		h.failCalls(serverID, a)
 		now := time.Now()
 		h.db.Model(&model.Server{}).Where("id = ?", serverID).Update("last_seen_at", &now)
 		if h.OnStatus != nil {
@@ -172,23 +172,15 @@ func (h *Hub) Serve(serverID uint, info proto.HostInfo, c *websocket.Conn) {
 		case proto.TypeOpResult:
 			var r proto.OpResult
 			if json.Unmarshal(env.Data, &r) == nil {
-				h.pmu.Lock()
-				ch := h.opPending[env.ID]
-				delete(h.opPending, env.ID)
-				h.pmu.Unlock()
-				if ch != nil {
-					ch <- r
+				if c := h.take(env.ID); c != nil && c.op != nil {
+					c.op <- r
 				}
 			}
 		case proto.TypeExecResult:
 			var r proto.ExecResult
 			if json.Unmarshal(env.Data, &r) == nil {
-				h.pmu.Lock()
-				ch := h.pending[env.ID]
-				delete(h.pending, env.ID)
-				h.pmu.Unlock()
-				if ch != nil {
-					ch <- r
+				if c := h.take(env.ID); c != nil && c.exec != nil {
+					c.exec <- r
 				}
 			}
 		}
@@ -261,21 +253,17 @@ func (h *Hub) Call(id uint, typ string, payload any, timeout time.Duration) (pro
 	if err != nil {
 		return proto.ExecResult{}, err
 	}
-	rid := uuid.NewString()
-	ch := make(chan proto.ExecResult, 1)
-	h.pmu.Lock()
-	h.pending[rid] = ch
-	h.pmu.Unlock()
+	rid, c := h.register(a, true)
+	defer h.take(rid)
 	if err := a.Send(typ, rid, payload); err != nil {
 		return proto.ExecResult{}, err
 	}
 	select {
-	case r := <-ch:
+	case r := <-c.exec:
 		return r, nil
+	case <-c.lost:
+		return proto.ExecResult{}, ErrAgentLost
 	case <-time.After(timeout + 5*time.Second):
-		h.pmu.Lock()
-		delete(h.pending, rid)
-		h.pmu.Unlock()
 		return proto.ExecResult{}, fmt.Errorf("timeout after %s", timeout)
 	}
 }
@@ -300,27 +288,20 @@ func (h *Hub) Op(id uint, name string, args any, timeout time.Duration) (json.Ra
 	if err != nil {
 		return nil, err
 	}
-	rid := uuid.NewString()
-	ch := make(chan proto.OpResult, 1)
-	h.pmu.Lock()
-	h.opPending[rid] = ch
-	h.pmu.Unlock()
+	rid, c := h.register(a, false)
+	defer h.take(rid)
 	if err := a.Send(proto.TypeOp, rid, proto.Op{Name: name, Args: raw}); err != nil {
-		h.pmu.Lock()
-		delete(h.opPending, rid)
-		h.pmu.Unlock()
 		return nil, err
 	}
 	select {
-	case r := <-ch:
+	case r := <-c.op:
 		if r.Error != "" {
 			return nil, errors.New(r.Error)
 		}
 		return r.Data, nil
+	case <-c.lost:
+		return nil, ErrAgentLost
 	case <-time.After(timeout):
-		h.pmu.Lock()
-		delete(h.opPending, rid)
-		h.pmu.Unlock()
 		return nil, fmt.Errorf("操作超时（%s）", timeout)
 	}
 }
@@ -336,4 +317,57 @@ func (h *Hub) SendTo(id uint, typ string, v any) error {
 // Prune drops stored metric points older than keepDays.
 func (h *Hub) Prune(keepDays int) {
 	h.db.Where("ts < ?", time.Now().AddDate(0, 0, -keepDays)).Delete(&model.MetricPoint{})
+}
+
+// ErrAgentLost is returned to callers whose agent disconnected mid-request.
+var ErrAgentLost = errors.New("Agent 已断开，操作结果未知")
+
+// call is one in-flight request; lost closes when its agent connection drops.
+type call struct {
+	agent *Agent
+	exec  chan proto.ExecResult
+	op    chan proto.OpResult
+	lost  chan struct{}
+}
+
+func (h *Hub) register(a *Agent, exec bool) (string, *call) {
+	c := &call{agent: a, lost: make(chan struct{})}
+	if exec {
+		c.exec = make(chan proto.ExecResult, 1)
+	} else {
+		c.op = make(chan proto.OpResult, 1)
+	}
+	rid := uuid.NewString()
+	h.pmu.Lock()
+	h.calls[rid] = c
+	h.pmu.Unlock()
+	return rid, c
+}
+
+func (h *Hub) take(rid string) *call {
+	h.pmu.Lock()
+	defer h.pmu.Unlock()
+	c := h.calls[rid]
+	delete(h.calls, rid)
+	return c
+}
+
+// failCalls ends every request still waiting on this agent connection, so a
+// dropped agent fails a 2-hour backup at once instead of when it times out.
+func (h *Hub) failCalls(serverID uint, a *Agent) {
+	h.pmu.Lock()
+	defer h.pmu.Unlock()
+	for rid, c := range h.calls {
+		if c.agent == a {
+			close(c.lost)
+			delete(h.calls, rid)
+		}
+	}
+}
+
+// Pending reports the number of in-flight requests (tests and diagnostics).
+func (h *Hub) Pending() int {
+	h.pmu.Lock()
+	defer h.pmu.Unlock()
+	return len(h.calls)
 }

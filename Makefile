@@ -21,6 +21,11 @@ agents:
 		(cd server && CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" \
 			-o ../dist/agents/cloudops-agent-$$os-$$arch$$ext ./cmd/cloudops-agent) || exit 1; \
 	done
+	@for arch in amd64 386; do \
+		echo "building windows client $$arch"; \
+		(cd server && CGO_ENABLED=0 GOOS=windows GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS) -H windowsgui" \
+			-o ../dist/agents/cloudops-client-windows-$$arch.exe ./cmd/cloudops-client) || exit 1; \
+	done
 
 docker:
 	docker build -t cloudops:$(VERSION) .

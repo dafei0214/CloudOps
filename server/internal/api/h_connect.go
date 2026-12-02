@@ -156,7 +156,15 @@ func (a *API) wsSSH(w http.ResponseWriter, r *http.Request) {
 		a.db.Create(&model.CommandLog{SessionID: ss.ID, TS: time.Now(), Input: line, Risk: risk})
 		return risk != "blocked", risk
 	}
-	if err := gateway.ProxySSH(ws, tgt, rec, hook); err != nil {
+	kill := make(chan string, 1)
+	ls := a.live.add(ss.ID, func(reason string) {
+		select {
+		case kill <- reason:
+		default:
+		}
+	})
+	defer a.live.remove(ls)
+	if err := gateway.ProxySSH(ws, tgt, rec, hook, &gateway.SSHControl{Out: ls.publish, Kill: kill}); err != nil {
 		log.Printf("ssh session %d: %v", ss.ID, err)
 	}
 }
@@ -187,6 +195,7 @@ func (a *API) wsRDP(w http.ResponseWriter, r *http.Request) {
 	}
 	ss := a.openSession(t, s, "rdp", clientIP(r), rec)
 	defer a.closeSession(ss)
+	defer a.live.remove(a.live.add(ss.ID, func(reason string) { a.killWS(ws, reason) }))
 	user, domain := cr.Username, ""
 	if i := strings.Index(user, `\`); i > 0 {
 		domain, user = user[:i], user[i+1:]
@@ -225,6 +234,7 @@ func (a *API) wsDesktop(w http.ResponseWriter, r *http.Request) {
 	control := t.Extra["control"] == "1"
 	ss := a.openSession(t, s, "desktop", clientIP(r), "")
 	defer a.closeSession(ss)
+	defer a.live.remove(a.live.add(ss.ID, func(reason string) { a.killWS(ws, reason) }))
 	ds, err := a.hub.OpenDesktop(s.ID, a.relayBase(), control)
 	if err != nil {
 		_ = ws.WriteMessage(websocket.TextMessage, []byte(`{"t":"error","msg":"`+strings.ReplaceAll(err.Error(), `"`, `'`)+`"}`))
@@ -280,16 +290,6 @@ func (a *API) connectApp(w http.ResponseWriter, r *http.Request, c *auth.Claims)
 
 // ---- audit ----
 
-func (a *API) listSessions(w http.ResponseWriter, r *http.Request, c *auth.Claims) {
-	var list []model.Session
-	q := a.db.Order("id desc").Limit(300)
-	if p := r.URL.Query().Get("protocol"); p != "" {
-		q = q.Where("protocol = ?", p)
-	}
-	q.Find(&list)
-	ok(w, list)
-}
-
 func (a *API) sessionCommands(w http.ResponseWriter, r *http.Request, c *auth.Claims) {
 	var list []model.CommandLog
 	a.db.Where("session_id = ?", pathID(r)).Order("id").Find(&list)
@@ -309,19 +309,6 @@ func (a *API) sessionRecording(w http.ResponseWriter, r *http.Request, c *auth.C
 	}
 	a.audit(r, c, "recording_view", fmt.Sprintf("session #%d", ss.ID), nil)
 	http.ServeFile(w, r, clean)
-}
-
-func (a *API) listAudit(w http.ResponseWriter, r *http.Request, c *auth.Claims) {
-	var list []model.AuditLog
-	q := a.db.Order("id desc").Limit(500)
-	if act := r.URL.Query().Get("action"); act != "" {
-		q = q.Where("action LIKE ?", act+"%")
-	}
-	if u := r.URL.Query().Get("user"); u != "" {
-		q = q.Where("username = ?", u)
-	}
-	q.Find(&list)
-	ok(w, list)
 }
 
 // sshTarget builds the SSH target for a server: transport (agent tunnel or
@@ -346,4 +333,17 @@ func (a *API) sshTarget(s *model.Server, cr *model.Credential, sec, pass string)
 		log.Printf("server %d: pinned SSH host key %s", sid, fp)
 	}
 	return t, nil
+}
+
+// killWS ends a browser RDP / desktop socket. The proxy goroutines own the
+// data writes, so the reason travels in the close frame (control frames may
+// be sent concurrently) and the page shows it.
+func (a *API) killWS(ws *websocket.Conn, reason string) {
+	b := []byte(reason)
+	for len(b) > 120 { // close-frame text is limited to 123 bytes; cut on a rune boundary
+		r := []rune(string(b))
+		b = []byte(string(r[:len(r)-1]))
+	}
+	_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(4001, string(b)), time.Now().Add(time.Second))
+	_ = ws.Close()
 }

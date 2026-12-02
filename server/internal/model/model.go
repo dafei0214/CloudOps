@@ -148,7 +148,7 @@ type Session struct {
 	ServerName    string     `gorm:"size:128" json:"server_name"`
 	Protocol      string     `gorm:"size:16" json:"protocol"` // ssh | rdp | desktop | bt | web
 	ClientIP      string     `gorm:"size:64" json:"client_ip"`
-	StartedAt     time.Time  `json:"started_at"`
+	StartedAt     time.Time  `gorm:"index" json:"started_at"`
 	EndedAt       *time.Time `json:"ended_at"`
 	RecordingPath string     `json:"recording_path"`
 }

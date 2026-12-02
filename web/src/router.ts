@@ -8,6 +8,7 @@ export const router = createRouter({
     { path: '/terminal/:id', component: () => import('./views/Terminal.vue'), meta: { bare: true } },
     { path: '/rdp/:id', component: () => import('./views/Rdp.vue'), meta: { bare: true } },
     { path: '/desktop/:id', component: () => import('./views/Desktop.vue'), meta: { bare: true } },
+    { path: '/watch/:id', component: () => import('./views/Watch.vue'), meta: { bare: true } },
     { path: '/replay/:id', component: () => import('./views/Replay.vue'), meta: { bare: true } },
     { path: '/', redirect: '/dashboard' },
     { path: '/dashboard', component: () => import('./views/Dashboard.vue'), meta: { title: '总览大屏' } },

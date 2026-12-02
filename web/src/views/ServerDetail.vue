@@ -8,6 +8,7 @@
       <template v-if="auth.canOperate">
         <n-button v-if="s.os_type !== 'windows'" type="primary" @click="openSSH(s.id)">Web SSH</n-button>
         <n-button v-if="s.os_type === 'windows'" type="primary" @click="openRDP(s.id)">Web RDP</n-button>
+        <NativeRdpButton v-if="s.os_type === 'windows'" :server-id="s.id" />
         <n-button v-if="live.desktop" type="primary" secondary @click="openDesktop(s.id)">桌面监看</n-button>
         <n-button v-for="a in apps.filter(x => x.type === 'bt_panel')" :key="a.id" secondary @click="enterApp(a)">进入宝塔</n-button>
       </template>
@@ -92,6 +93,7 @@
             <n-tag size="small" :bordered="false">{{ credKinds[c.kind] }}</n-tag><b class="mono">{{ c.username }}</b><span class="muted grow">{{ c.name }}</span>
             <n-button v-if="c.kind==='ssh_pwd'||c.kind==='ssh_key'" size="tiny" secondary @click="openSSH(s.id, c.id)">用此账号 SSH</n-button>
             <n-button v-if="c.kind==='rdp'" size="tiny" secondary @click="openRDP(s.id, c.id)">用此账号 RDP</n-button>
+            <NativeRdpButton v-if="c.kind==='rdp'" :server-id="s.id" :credential-id="c.id" size="tiny" secondary />
           </div>
           <n-empty v-if="!creds.length" description="保险箱中没有该服务器的账号" />
         </n-card>
@@ -129,6 +131,7 @@ import { NGrid, NGi, NCard, NTag, NButton, NDescriptions, NDescriptionsItem, NRa
 import Chart from '../components/Chart.vue'
 import UsageBar from '../components/UsageBar.vue'
 import OpsGate from '../components/server/OpsGate.vue'
+import NativeRdpButton from '../components/NativeRdpButton.vue'
 import FileManager from '../components/server/FileManager.vue'
 import ProcessPanel from '../components/server/ProcessPanel.vue'
 import ServicePanel from '../components/server/ServicePanel.vue'

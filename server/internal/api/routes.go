@@ -89,11 +89,19 @@ func (a *API) routes() {
 	m.HandleFunc("POST /api/connect/app", a.authed(a.connectApp, op))
 	m.HandleFunc("GET /ws/ssh", a.wsSSH)
 	m.HandleFunc("GET /ws/rdp", a.wsRDP)
+	m.HandleFunc("POST /api/connect/rdp-native", a.authed(a.connectRDPNative, op))
+	m.HandleFunc("GET /api/native/rdp", a.nativeExchange)
+	m.HandleFunc("DELETE /api/native/rdp", a.nativeRevoke)
+	m.HandleFunc("GET /ws/rdp-raw", a.wsRDPRaw)
 	m.HandleFunc("GET /ws/desktop", a.wsDesktop)
 
 	// audit
 	m.HandleFunc("GET /api/sessions", a.authed(a.listSessions, auditor))
 	m.HandleFunc("GET /api/sessions/{id}/commands", a.authed(a.sessionCommands, auditor))
+	m.HandleFunc("GET /api/sessions/live", a.authed(a.liveSessions, auditor))
+	m.HandleFunc("POST /api/sessions/{id}/kill", a.authed(a.killSession, admin))
+	m.HandleFunc("POST /api/sessions/{id}/watch", a.authed(a.watchTicket, auditor))
+	m.HandleFunc("GET /ws/watch", a.wsWatch)
 	m.HandleFunc("GET /api/sessions/{id}/recording", a.authed(a.sessionRecording, auditor))
 	m.HandleFunc("GET /api/audit", a.authed(a.listAudit, auditor))
 
