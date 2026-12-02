@@ -8,6 +8,7 @@
 - 协议：RDP 走 Apache Guacamole `guacd`；SSH 由服务端直连代理；桌面监看走自研 Agent
 
 整体规划、架构和技术选型见[设计文档](https://claude.ai/artifact/88V1LroJ4uTcwE7cFqFzh6)，设计与代码的对照见 [docs/design.md](docs/design.md)。
+界面逐页说明见[高保真原型](https://claude.ai/artifact/8d1zPeRcnXU54Jd9fhXNab)（截图与生成脚本在 [docs/prototype](docs/prototype)），部署与日常操作见[运维操作手册](https://claude.ai/artifact/4mrFR5UtU7hccQM4ixEDUP)。
 
 | 总览大屏 | 服务器详情 |
 | --- | --- |
