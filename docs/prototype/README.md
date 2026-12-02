@@ -1,10 +1,12 @@
 # 高保真原型素材
 
-在线原型（59 个可点击界面，8 个模块）：https://claude.ai/artifact/8d1zPeRcnXU54Jd9fhXNab
-运维操作手册（含截图，共 12 章）：https://claude.ai/artifact/4mrFR5UtU7hccQM4ixEDUP
+在线原型（82 个可点击界面，10 个模块）：https://claude.ai/artifact/8d1zPeRcnXU54Jd9fhXNab
+运维操作手册（含截图，共 14 章）：https://claude.ai/artifact/4mrFR5UtU7hccQM4ixEDUP，离线版见 [../manual](../manual)（Word / PDF）
 
 - `screens/`：原型使用的全部界面截图，1440×900，均截取自运行中的系统（演示数据）。
   - `01`–`38`：v0.2 界面（登录、总览、服务器、保险箱、远程访问、批量命令与告警、审计与权限）。
   - `39`–`60`：v0.3 新增（文件、进程、服务、Docker、安全、Agent 升级、计划任务、站点监控、系统设置、高权限运维）。
-- `generator/`：生成原型画板的脚本。`gen.py` 生成 v0.2 的画板，`gen3.py` 在其基础上加入 v0.3 的画板并合并画布索引。
+  - `61`–`83`：v0.4 新增（在线会话、实时监看与阻断、审计查询、本地 RDP、脚本库、文件分发、执行历史、告警认领与静默、进程 / 端口规则、临时访问申请与审批、API 令牌、平台备份）。
+- `generator/`：生成原型画板的脚本。`gen.py` 生成 v0.2 的画板，`gen3.py` 在其基础上加入 v0.3 的画板并合并画布索引，`gen4.py` 再加入 v0.4 的画板。
+  `capture/` 是截图与元素坐标采集脚本（Playwright，需运行中的演示环境），`boxes-v04.json` 为标注与热区坐标。
   脚本中的 `/_blob/…` 是截图上传到原型后的地址，仅在原型内有效。

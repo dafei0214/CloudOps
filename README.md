@@ -8,7 +8,7 @@
 - 协议：RDP 走 Apache Guacamole `guacd`；SSH 由服务端直连代理；桌面监看走自研 Agent
 
 整体规划、架构和技术选型见[设计文档](https://claude.ai/artifact/88V1LroJ4uTcwE7cFqFzh6)，设计与代码的对照见 [docs/design.md](docs/design.md)。
-界面逐页说明见[高保真原型](https://claude.ai/artifact/8d1zPeRcnXU54Jd9fhXNab)（截图与生成脚本在 [docs/prototype](docs/prototype)），部署与日常操作见[运维操作手册](https://claude.ai/artifact/4mrFR5UtU7hccQM4ixEDUP)。
+界面逐页说明见[高保真原型](https://claude.ai/artifact/8d1zPeRcnXU54Jd9fhXNab)（截图与生成脚本在 [docs/prototype](docs/prototype)），部署与日常操作见[运维操作手册](https://claude.ai/artifact/4mrFR5UtU7hccQM4ixEDUP)（离线版 [Word](docs/manual/CloudOps-运维操作手册.docx) / [PDF](docs/manual/CloudOps-运维操作手册.pdf)）。
 
 | 总览大屏 | 服务器详情 |
 | --- | --- |
@@ -19,6 +19,10 @@
 | ![](docs/screenshots/files.png) | ![](docs/screenshots/security.png) |
 | **计划任务（脚本、目录 / MySQL 备份、访问 URL）** | **站点监控（HTTP / TCP、SSL 证书到期）** |
 | ![](docs/screenshots/cron.png) | ![](docs/screenshots/probes.png) |
+| **在线会话（实时监看、一键阻断）** | **批量执行：脚本库、文件分发、执行历史** |
+| ![](docs/screenshots/live-sessions.png) | ![](docs/screenshots/batch-scripts.png) |
+| **临时访问申请与审批** | **告警认领与静默窗口** |
+| ![](docs/screenshots/access-admin.png) | ![](docs/screenshots/alerts-ack.png) |
 
 ---
 
@@ -183,7 +187,7 @@ server/
   web/                  内嵌的前端产物
 web/                    Vue 3 控制台源码
 deploy/                 Caddyfile、.env 示例、systemd 单元
-docs/                   设计文档
+docs/                   设计文档、原型截图与生成脚本（prototype/）、操作手册离线版（manual/）
 ```
 
 ## 当前版本的边界与后续计划
