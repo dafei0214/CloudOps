@@ -24,9 +24,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, h, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NLayout, NLayoutSider, NLayoutHeader, NLayoutContent, NMenu, NButton, NDropdown } from 'naive-ui'
+import { NLayout, NLayoutSider, NLayoutHeader, NLayoutContent, NMenu, NButton, NDropdown, NBadge } from 'naive-ui'
+import { get } from '../api/http'
 import { useAuth, useSite, roleNames } from '../store'
 
 defineProps<{ dark: boolean }>()
@@ -34,15 +35,21 @@ const emit = defineEmits(['update:dark'])
 const auth = useAuth(), site = useSite()
 const route = useRoute(), router = useRouter()
 const collapsed = ref(false)
+const pending = ref(0)
+let timer = 0
+async function poll() { if (auth.user?.role === 'admin') try { pending.value = (await get('/api/access-requests/pending-count')).pending } catch {} }
+onMounted(() => { poll(); timer = window.setInterval(poll, 60000); window.addEventListener('co-access-changed', poll) })
+onUnmounted(() => { clearInterval(timer); window.removeEventListener('co-access-changed', poll) })
 
 const menu = computed(() => {
   const m: any[] = []
   const r = auth.user?.role
   if (r !== 'auditor') m.push({ label: '总览大屏', key: '/dashboard' }, { label: '服务器', key: '/servers' }, { label: '应用系统', key: '/apps' }, { label: '站点监控', key: '/probes' })
   if (r === 'admin' || r === 'operator') m.push({ label: '账号保险箱', key: '/vault' })
-  if (r === 'admin') m.push({ label: '批量命令', key: '/batch' })
+  if (r === 'admin') m.push({ label: '批量执行', key: '/batch' })
   if (r === 'admin' || r === 'auditor') m.push({ label: '计划任务', key: '/cron' })
   if (r !== 'auditor') m.push({ label: '告警中心', key: '/alerts' })
+  if (r) m.push({ label: () => h('span', ['访问申请', pending.value ? h(NBadge, { value: pending.value, style: 'margin-left:8px' }) : null]), key: '/access' })
   if (r === 'admin' || r === 'auditor') m.push({ label: '会话与审计', key: '/audit' })
   if (r === 'admin') m.push({ label: '用户与权限', key: '/users' }, { label: '系统设置', key: '/settings' })
   return m

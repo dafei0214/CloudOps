@@ -292,10 +292,28 @@ func (a *API) fileUpload(w http.ResponseWriter, r *http.Request, c *auth.Claims)
 	}
 	body := http.MaxBytesReader(w, r.Body, max)
 	defer body.Close()
-	ws, err := a.startTransfer(sid, proto.Transfer{Mode: "upload", Path: path, Overwrite: r.URL.Query().Get("overwrite") == "1"})
+	res, total, err := a.pushFile(sid, path, r.URL.Query().Get("overwrite") == "1", body)
+	a.audit(r, c, "file_upload", s.Name, map[string]any{"path": path, "size": total, "ok": err == nil})
 	if err != nil {
-		fail(w, 502, err.Error())
+		fail(w, 400, err.Error())
 		return
+	}
+	ok(w, res)
+}
+
+type pushResult struct {
+	OK    bool   `json:"ok"`
+	Size  int64  `json:"size"`
+	Path  string `json:"path"`
+	Error string `json:"error"`
+}
+
+// pushFile streams src to path on the server through an agent transfer relay.
+func (a *API) pushFile(sid uint, path string, overwrite bool, src io.Reader) (pushResult, int64, error) {
+	var res pushResult
+	ws, err := a.startTransfer(sid, proto.Transfer{Mode: "upload", Path: path, Overwrite: overwrite})
+	if err != nil {
+		return res, 0, err
 	}
 	defer ws.Close()
 	var ready struct {
@@ -307,18 +325,16 @@ func (a *API) fileUpload(w http.ResponseWriter, r *http.Request, c *auth.Claims)
 		if msg == "" {
 			msg = "Agent 未就绪"
 		}
-		fail(w, 400, msg)
-		return
+		return res, 0, errors.New(msg)
 	}
 	buf := make([]byte, 256<<10)
 	var total int64
 	for {
-		n, rerr := body.Read(buf)
+		n, rerr := src.Read(buf)
 		if n > 0 {
 			_ = ws.SetWriteDeadline(time.Now().Add(2 * time.Minute))
 			if err := ws.WriteMessage(websocket.BinaryMessage, buf[:n]); err != nil {
-				fail(w, 502, "传输中断")
-				return
+				return res, total, errors.New("传输中断")
 			}
 			total += int64(n)
 		}
@@ -326,27 +342,15 @@ func (a *API) fileUpload(w http.ResponseWriter, r *http.Request, c *auth.Claims)
 			break
 		}
 		if rerr != nil { // client aborted or exceeded the limit; closing the relay discards the temp file
-			fail(w, 400, "上传中断: "+rerr.Error())
-			return
+			return res, total, errors.New("上传中断: " + rerr.Error())
 		}
 	}
 	_ = ws.WriteMessage(websocket.TextMessage, []byte(`{"done":true}`))
-	var res struct {
-		OK    bool   `json:"ok"`
-		Size  int64  `json:"size"`
-		Path  string `json:"path"`
-		Error string `json:"error"`
-	}
 	err = readCtl(ws, 5*time.Minute, &res)
 	if err == nil && res.Error != "" {
 		err = errors.New(res.Error)
 	}
-	a.audit(r, c, "file_upload", s.Name, map[string]any{"path": path, "size": total, "ok": err == nil})
-	if err != nil {
-		fail(w, 400, err.Error())
-		return
-	}
-	ok(w, res)
+	return res, total, err
 }
 
 // ---- one-click agent upgrade ----

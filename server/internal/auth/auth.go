@@ -47,6 +47,9 @@ type Claims struct {
 	Gen  int    `json:"gen"` // must equal User.TokenGen
 	// StepUpUntil marks a recent MFA re-verification for high-risk actions.
 	StepUp int64 `json:"stp,omitempty"`
+	// Set when the request is authenticated by an API token (never signed).
+	TokenID  uint `json:"-"`
+	ReadOnly bool `json:"-"`
 }
 
 type Signer struct{ secret []byte }

@@ -70,3 +70,16 @@ export function verGte(v: string | undefined, min: string) {
 
 
 export function fmtUnix(sec?: number) { return sec ? fmtTime(new Date(sec * 1000).toISOString()) : '-' }
+
+// saveAuthed downloads a protected file (step-up aware) and saves it under filename.
+export async function saveAuthed(method: string, url: string, filename: string, retry = true): Promise<void> {
+  const res = await fetch(url, { method, headers: { Authorization: 'Bearer ' + useAuth().token } })
+  if (res.status === 428 && retry && stepUpHandler) {
+    if (await stepUpHandler()) return saveAuthed(method, url, filename, false)
+    throw new ApiError(428, '已取消二次验证')
+  }
+  if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error || m } catch {} throw new ApiError(res.status, m) }
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(await res.blob()); a.download = filename; a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+}

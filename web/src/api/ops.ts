@@ -26,10 +26,15 @@ export async function download(sid: number, path: string) {
 }
 
 // upload streams one file with progress; a 428 triggers re-verification and one retry.
-export async function upload(sid: number, path: string, file: File, overwrite: boolean, onProgress: (pct: number) => void) {
+export function upload(sid: number, path: string, file: File, overwrite: boolean, onProgress: (pct: number) => void) {
+  return uploadTo(`/api/servers/${sid}/files/upload?path=${encodeURIComponent(path)}${overwrite ? '&overwrite=1' : ''}`, file, onProgress)
+}
+
+// uploadTo POSTs a file body to url with progress and step-up retry.
+export async function uploadTo(url: string, file: File, onProgress: (pct: number) => void) {
   const send = () => new Promise<{ status: number; body: any }>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', `/api/servers/${sid}/files/upload?path=${encodeURIComponent(path)}${overwrite ? '&overwrite=1' : ''}`)
+    xhr.open('POST', url)
     xhr.setRequestHeader('Authorization', 'Bearer ' + useAuth().token)
     xhr.setRequestHeader('Content-Type', 'application/octet-stream')
     xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(Math.round(e.loaded * 100 / e.total)) }

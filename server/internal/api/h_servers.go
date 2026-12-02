@@ -1,10 +1,8 @@
 package api
 
 import (
-	"fmt"
 	"net/http"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/cloudops/cloudops/internal/alert"
@@ -154,48 +152,6 @@ func (a *API) serverMetrics(w http.ResponseWriter, r *http.Request, c *auth.Clai
 	ok(w, map[string]any{"kind": "history", "points": pts})
 }
 
-func (a *API) serverExec(w http.ResponseWriter, r *http.Request, c *auth.Claims) {
-	var req struct {
-		Command string `json:"command"`
-		Timeout int    `json:"timeout"`
-		IDs     []uint `json:"server_ids"` // batch; falls back to path id
-	}
-	if decode(r, &req) != nil || strings.TrimSpace(req.Command) == "" {
-		fail(w, 400, "命令不能为空")
-		return
-	}
-	if req.Timeout <= 0 || req.Timeout > 600 {
-		req.Timeout = 60
-	}
-	ids := req.IDs
-	if len(ids) == 0 {
-		ids = []uint{pathID(r)}
-	}
-	type res struct {
-		ServerID uint   `json:"server_id"`
-		ExitCode int    `json:"exit_code"`
-		Output   string `json:"output"`
-		Error    string `json:"error,omitempty"`
-	}
-	results := make([]res, len(ids))
-	done := make(chan struct{}, len(ids))
-	for i, id := range ids {
-		go func(i int, id uint) {
-			out, err := a.hub.Exec(id, req.Command, time.Duration(req.Timeout)*time.Second)
-			results[i] = res{ServerID: id, ExitCode: out.ExitCode, Output: out.Output, Error: out.Error}
-			if err != nil {
-				results[i].Error = err.Error()
-			}
-			done <- struct{}{}
-		}(i, id)
-	}
-	for range ids {
-		<-done
-	}
-	a.audit(r, c, "exec", fmt.Sprint(ids), req.Command)
-	ok(w, results)
-}
-
 func (a *API) dashboard(w http.ResponseWriter, r *http.Request, c *auth.Claims) {
 	list := a.serverQuery(c)
 	type card struct {
@@ -259,16 +215,6 @@ func (a *API) dashboard(w http.ResponseWriter, r *http.Request, c *auth.Claims) 
 		"expiring": expiring, "net_in": totIn, "net_out": totOut,
 		"cards": cards, "alerts": recentAlerts, "sessions": recentSessions,
 	})
-}
-
-func (a *API) alertEvents(w http.ResponseWriter, r *http.Request, c *auth.Claims) {
-	var evs []model.AlertEvent
-	q := a.db.Order("id desc").Limit(200)
-	if st := r.URL.Query().Get("status"); st != "" {
-		q = q.Where("status = ?", st)
-	}
-	q.Find(&evs)
-	ok(w, evs)
 }
 
 func (a *API) testChannel(w http.ResponseWriter, r *http.Request, c *auth.Claims) {

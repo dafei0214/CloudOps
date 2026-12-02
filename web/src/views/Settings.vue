@@ -18,6 +18,7 @@
         <n-form-item label=" "><n-input-group><n-input-group-label>Windows</n-input-group-label><n-input v-model:value="f.backup_dir_windows" class="mono" style="width:240px" /></n-input-group></n-form-item>
       </n-form>
     </n-card>
+    <platform-backup v-model:hour="f.self_backup_hour" :keep="Number(f.self_backup_keep) || 7" class="sec" @update:keep="(v: string) => (f.self_backup_keep = v)" />
     <n-card size="small" title="控制台访问 IP 白名单" class="sec">
       <n-alert type="info" :bordered="false" style="margin-bottom:12px">
         设置后，只有列表中的 IP 能打开控制台和调用 API（Agent 连接与安装脚本不受限制）。每行一个 IP 或网段，# 后为备注；留空表示不限制。
@@ -33,6 +34,7 @@
         <tbody><tr v-for="b in latest.builds || []" :key="b.file"><td class="mono">{{ b.file }}</td><td>{{ fmtBytes(b.size) }}</td><td class="mono muted" style="font-size:11px">{{ b.sha256 }}</td></tr></tbody>
       </n-table>
     </n-card>
+    <api-tokens all class="sec" />
     <div style="text-align:right"><n-button type="primary" :loading="saving" @click="save">保存设置</n-button></div>
   </div>
 </template>
@@ -42,9 +44,11 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { NCard, NForm, NFormItem, NInput, NInputNumber, NInputGroup, NInputGroupLabel, NAlert, NButton, NTable, NSelect, useMessage } from 'naive-ui'
 import { get, put, fmtBytes } from '../api/http'
 import { useSite } from '../store'
+import PlatformBackup from '../components/settings/PlatformBackup.vue'
+import ApiTokens from '../components/settings/ApiTokens.vue'
 
 const msg = useMessage(), site = useSite()
-const f = reactive<any>({ site_name: '', ip_allowlist: '', backup_dir_linux: '', backup_dir_windows: '', timezone: '' })
+const f = reactive<any>({ site_name: '', ip_allowlist: '', backup_dir_linux: '', backup_dir_windows: '', timezone: '', self_backup_hour: '3', self_backup_keep: '7' })
 const hostTZ = ref('')
 const tzOpts = computed(() => [{ label: `跟随平台服务器（${hostTZ.value}）`, value: '' },
   ...[['Asia/Shanghai', '北京时间'], ['Asia/Hong_Kong', '香港'], ['Asia/Singapore', '新加坡'], ['Asia/Tokyo', '东京'], ['Europe/London', '伦敦'],

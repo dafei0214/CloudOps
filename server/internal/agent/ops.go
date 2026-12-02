@@ -50,6 +50,7 @@ var ops = map[string]opFunc{
 	"task.url":          opURLCheck,
 
 	"agent.upgrade": opUpgrade,
+	"watch.check":   opWatchCheck,
 }
 
 func (a *Agent) runOp(id string, op proto.Op) {

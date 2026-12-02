@@ -257,7 +257,7 @@ func (a *API) deleteUser(w http.ResponseWriter, r *http.Request, c *auth.Claims)
 
 func (a *API) getGrants(w http.ResponseWriter, r *http.Request, c *auth.Claims) {
 	var gs []model.Grant
-	a.db.Where("user_id = ?", pathID(r)).Find(&gs)
+	a.db.Where("user_id = ? AND request_id = 0", pathID(r)).Find(&gs)
 	ok(w, gs)
 }
 
@@ -270,7 +270,7 @@ func (a *API) setGrants(w http.ResponseWriter, r *http.Request, c *auth.Claims) 
 		return
 	}
 	uid := pathID(r)
-	a.db.Where("user_id = ?", uid).Delete(&model.Grant{})
+	a.db.Where("user_id = ? AND request_id = 0", uid).Delete(&model.Grant{}) // temporary grants stay
 	for _, sid := range req.ServerIDs {
 		a.db.Create(&model.Grant{UserID: uid, ServerID: sid, Actions: "connect"})
 	}

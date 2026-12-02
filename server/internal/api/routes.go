@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	"github.com/cloudops/cloudops/internal/auth"
 	"github.com/cloudops/cloudops/internal/model"
 )
 
@@ -21,6 +22,11 @@ func (a *API) routes() {
 	m.HandleFunc("POST /api/me/mfa/enable", a.authed(a.mfaEnable))
 	m.HandleFunc("POST /api/me/stepup", a.authed(a.stepUp))
 	m.HandleFunc("POST /api/me/logout-all", a.authed(a.logoutAll))
+	m.HandleFunc("GET /api/me/tokens", a.authed(a.myTokens))
+	m.HandleFunc("POST /api/me/tokens", a.authed(a.createToken))
+	m.HandleFunc("DELETE /api/me/tokens/{id}", a.authed(a.deleteMyToken))
+	m.HandleFunc("GET /api/api-tokens", a.authed(a.listAllTokens, admin))
+	m.HandleFunc("DELETE /api/api-tokens/{id}", a.authed(a.deleteAnyToken, admin))
 
 	// dashboard & monitoring
 	m.HandleFunc("GET /api/dashboard", a.authed(a.dashboard, op, viewer))
@@ -41,6 +47,16 @@ func (a *API) routes() {
 	m.HandleFunc("POST /api/servers/{id}/agent-upgrade", a.authed(a.agentUpgrade, admin))
 	m.HandleFunc("POST /api/agents/upgrade", a.authed(a.agentUpgradeBatch, admin))
 	m.HandleFunc("GET /api/agents/latest", a.authed(a.agentLatest, op, viewer))
+
+	// script library, file distribution, execution history
+	m.HandleFunc("GET /api/scripts", a.authed(a.listScripts, admin))
+	m.HandleFunc("POST /api/scripts", a.authed(a.saveScript, admin))
+	m.HandleFunc("PUT /api/scripts/{id}", a.authed(a.saveScript, admin))
+	m.HandleFunc("DELETE /api/scripts/{id}", a.authed(a.deleteScript, admin))
+	m.HandleFunc("POST /api/scripts/{id}/run", a.authed(a.runScript, admin))
+	m.HandleFunc("POST /api/distribute", a.authed(a.distribute, admin))
+	m.HandleFunc("GET /api/exec-records", a.authed(a.listExecRecords, auditor))
+	m.HandleFunc("GET /api/exec-records/{id}", a.authed(a.getExecRecord, auditor))
 
 	// scheduled tasks
 	m.HandleFunc("GET /api/cron-tasks", a.authed(a.listCron, auditor))
@@ -65,10 +81,29 @@ func (a *API) routes() {
 	m.HandleFunc("GET /api/settings", a.authed(a.getSettings, admin))
 	m.HandleFunc("PUT /api/settings", a.authed(a.putSettings, admin))
 	m.HandleFunc("GET /api/public/settings", a.publicSettings)
+	m.HandleFunc("GET /api/backups", a.authed(a.listBackups, admin))
+	m.HandleFunc("POST /api/backups", a.authed(a.createBackup, admin))
+	m.HandleFunc("POST /api/backups/{name}/download", a.authed(a.downloadBackup, admin))
+	m.HandleFunc("DELETE /api/backups/{name}", a.authed(a.deleteBackup, admin))
 
 	crud[model.ServerGroup](a, "/api/groups", []string{op, viewer}, admin)
 	crud[model.Application](a, "/api/apps", []string{op, viewer}, admin)
-	crud[model.AlertRule](a, "/api/alert-rules", []string{op}, admin)
+	m.HandleFunc("GET /api/alert-rules", a.authed(func(w http.ResponseWriter, r *http.Request, c *auth.Claims) {
+		var list []model.AlertRule
+		a.db.Order("id").Find(&list)
+		ok(w, list)
+	}, op, viewer))
+	m.HandleFunc("POST /api/alert-rules", a.authed(a.saveRule, admin))
+	m.HandleFunc("PUT /api/alert-rules/{id}", a.authed(a.saveRule, admin))
+	m.HandleFunc("DELETE /api/alert-rules/{id}", a.authed(func(w http.ResponseWriter, r *http.Request, c *auth.Claims) {
+		a.db.Delete(&model.AlertRule{}, pathID(r))
+		a.audit(r, c, "delete_AlertRule", "", map[string]uint{"id": pathID(r)})
+		ok(w, map[string]bool{"ok": true})
+	}, admin))
+	m.HandleFunc("POST /api/alert-events/{id}/ack", a.authed(a.ackEvent, op))
+	m.HandleFunc("GET /api/alert-silences", a.authed(a.listSilences, op, viewer))
+	m.HandleFunc("POST /api/alert-silences", a.authed(a.createSilence, admin))
+	m.HandleFunc("POST /api/alert-silences/{id}/end", a.authed(a.endSilence, admin))
 	crud[model.NotifyChannel](a, "/api/notify-channels", []string{admin}, admin)
 	m.HandleFunc("POST /api/notify-channels/{id}/test", a.authed(a.testChannel, admin))
 	m.HandleFunc("GET /api/alert-events", a.authed(a.alertEvents, op, viewer))
@@ -104,6 +139,16 @@ func (a *API) routes() {
 	m.HandleFunc("GET /ws/watch", a.wsWatch)
 	m.HandleFunc("GET /api/sessions/{id}/recording", a.authed(a.sessionRecording, auditor))
 	m.HandleFunc("GET /api/audit", a.authed(a.listAudit, auditor))
+
+	// temporary access requests
+	m.HandleFunc("GET /api/access-requests", a.authed(a.listAccessRequests))
+	m.HandleFunc("GET /api/access-requests/servers", a.authed(a.accessServers, op))
+	m.HandleFunc("GET /api/access-requests/pending-count", a.authed(a.pendingAccessCount, admin))
+	m.HandleFunc("POST /api/access-requests", a.authed(a.createAccessRequest, op))
+	m.HandleFunc("POST /api/access-requests/{id}/approve", a.authed(a.approveAccess, admin))
+	m.HandleFunc("POST /api/access-requests/{id}/reject", a.authed(a.rejectAccess, admin))
+	m.HandleFunc("POST /api/access-requests/{id}/cancel", a.authed(a.cancelAccess, op))
+	m.HandleFunc("POST /api/access-requests/{id}/revoke", a.authed(a.revokeAccess, admin))
 
 	// users
 	m.HandleFunc("GET /api/users", a.authed(a.listUsers, admin))

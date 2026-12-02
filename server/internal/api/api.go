@@ -91,6 +91,11 @@ func New(cfg *config.Config, db *gorm.DB, v *vault.Vault, signer *auth.Signer, h
 	a := &API{cfg: cfg, db: db, vault: v, signer: signer, tickets: auth.NewTicketStore(), hub: h, mux: http.NewServeMux(), web: web,
 		logins: auth.NewFailLimiter(10, 10*time.Minute), tunnels: newTunnelRegistry(), live: newLiveRegistry(), native: &nativeTokens{m: map[string]*nativeGrant{}},
 		set: svc.Settings, sched: svc.Cron, probes: svc.Probes}
+	seedScripts(a.db)
+	if a.set != nil {
+		go a.selfBackupLoop()
+		go a.accessExpiryLoop()
+	}
 	a.routes()
 	return a
 }
@@ -227,6 +232,9 @@ func (a *API) claims(r *http.Request) (*auth.Claims, error) {
 	if tok == "" || tok == h {
 		return nil, errors.New("missing token")
 	}
+	if strings.HasPrefix(tok, apiTokenPrefix) {
+		return a.apiTokenClaims(r, tok)
+	}
 	c, err := a.signer.Verify(tok)
 	if err != nil {
 		return nil, err
@@ -249,6 +257,12 @@ func (a *API) authed(h handler, roles ...string) http.HandlerFunc {
 		if err != nil {
 			fail(w, 401, "未登录或会话已过期")
 			return
+		}
+		if c.TokenID != 0 {
+			if msg := apiTokenBlocked(r, c); msg != "" {
+				fail(w, 403, msg)
+				return
+			}
 		}
 		if len(roles) > 0 {
 			allowed := c.Role == model.RoleAdmin
@@ -303,7 +317,10 @@ func (a *API) visibleServerIDs(c *auth.Claims) []uint {
 		return nil
 	}
 	ids := []uint{}
-	a.db.Model(&model.Grant{}).Where("user_id = ?", c.UID).Pluck("server_id", &ids)
+	now := time.Now()
+	a.db.Model(&model.Grant{}).Where("user_id = ?", c.UID).
+		Where("(valid_from IS NULL OR valid_from <= ?) AND (valid_to IS NULL OR valid_to >= ?)", now, now).
+		Pluck("server_id", &ids)
 	if len(ids) == 0 {
 		ids = []uint{0}
 	}

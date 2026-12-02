@@ -24,7 +24,9 @@ const (
 	UploadMaxMB    = "upload_max_mb"
 	BackupDirLinux = "backup_dir_linux"
 	BackupDirWin   = "backup_dir_windows"
-	Timezone       = "timezone" // IANA name for scheduled tasks; empty = platform host zone
+	Timezone       = "timezone"         // IANA name for scheduled tasks; empty = platform host zone
+	SelfBackupHour = "self_backup_hour" // daily platform database backup hour 0-23; empty = off
+	SelfBackupKeep = "self_backup_keep" // number of platform backups to keep
 )
 
 var defaults = map[string]string{
@@ -35,6 +37,8 @@ var defaults = map[string]string{
 	BackupDirLinux: "/var/backups/cloudops",
 	BackupDirWin:   `C:\CloudOpsBackup`,
 	Timezone:       "",
+	SelfBackupHour: "3",
+	SelfBackupKeep: "7",
 }
 
 type Store struct {
@@ -122,6 +126,18 @@ func Validate(m map[string]string) error {
 				if _, err := time.LoadLocation(v); err != nil {
 					return fmt.Errorf("未知时区: %q（示例 Asia/Shanghai、America/New_York、UTC）", v)
 				}
+			}
+		case SelfBackupHour:
+			if v != "" {
+				n, err := strconv.Atoi(v)
+				if err != nil || n < 0 || n > 23 {
+					return errors.New("自动备份时间应为 0–23 点，留空表示关闭")
+				}
+			}
+		case SelfBackupKeep:
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > 365 {
+				return errors.New("备份保留份数应为 1–365")
 			}
 		case BackupDirWin:
 			if len(v) < 3 || v[1] != ':' {

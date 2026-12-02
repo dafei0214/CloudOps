@@ -5,7 +5,7 @@ package proto
 
 import "encoding/json"
 
-const Version = "0.3.0"
+const Version = "0.4.0"
 
 // MinOpsVersion is the first agent version that understands TypeOp / TypeTransfer.
 const MinOpsVersion = "0.3.0"

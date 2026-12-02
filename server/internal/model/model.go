@@ -138,6 +138,24 @@ type Grant struct {
 	Actions   string     `gorm:"size:128" json:"actions"` // connect,file,control
 	ValidFrom *time.Time `json:"valid_from"`
 	ValidTo   *time.Time `json:"valid_to"`
+	// RequestID links a temporary grant to the approved AccessRequest.
+	RequestID uint `gorm:"index" json:"request_id"`
+}
+
+// AccessRequest: an operator asks for temporary access to servers; an admin
+// approves (time-limited grants) or rejects.
+type AccessRequest struct {
+	Base
+	UserID     uint       `gorm:"index" json:"user_id"`
+	Username   string     `gorm:"size:64" json:"username"`
+	ServerIDs  string     `gorm:"size:512" json:"server_ids"`
+	Hours      int        `json:"hours"`
+	Reason     string     `gorm:"size:512" json:"reason"`
+	Status     string     `gorm:"size:16;index" json:"status"` // pending | approved | rejected | cancelled | revoked | expired
+	Reviewer   string     `gorm:"size:64" json:"reviewer"`
+	ReviewNote string     `gorm:"size:256" json:"review_note"`
+	ReviewedAt *time.Time `json:"reviewed_at"`
+	ValidTo    *time.Time `json:"valid_to"`
 }
 
 type Session struct {
@@ -188,9 +206,12 @@ type MetricPoint struct {
 
 type AlertRule struct {
 	Base
-	Name       string  `gorm:"size:128" json:"name"`
-	Metric     string  `gorm:"size:32" json:"metric"` // offline | cpu | mem | disk | load1 | expire_days
-	Op         string  `gorm:"size:4" json:"op"`      // > | <
+	Name   string `gorm:"size:128" json:"name"`
+	Metric string `gorm:"size:32" json:"metric"` // offline | cpu | mem | disk | load1 | expire_days | process | port
+	// Target is the process name / command-line fragment (process) or TCP
+	// port (port). Several may be given, separated by commas.
+	Target     string  `gorm:"size:256" json:"target"`
+	Op         string  `gorm:"size:4" json:"op"` // > | <
 	Threshold  float64 `json:"threshold"`
 	Duration   int     `json:"duration"`                   // seconds the condition must hold
 	ServerIDs  string  `gorm:"size:512" json:"server_ids"` // empty = all
@@ -209,6 +230,67 @@ type AlertEvent struct {
 	Message    string     `json:"message"`
 	ResolvedAt *time.Time `json:"resolved_at"`
 	ProbeID    uint       `gorm:"index" json:"probe_id,omitempty"` // site-monitor events
+	// Silenced events were raised during a maintenance window: recorded, not notified.
+	Silenced bool       `json:"silenced"`
+	AckBy    string     `gorm:"size:64" json:"ack_by"`
+	AckAt    *time.Time `json:"ack_at"`
+	AckNote  string     `gorm:"size:256" json:"ack_note"`
+}
+
+// Script is a reusable command in the script library. {{name}} placeholders
+// listed in Params are filled in at run time.
+type Script struct {
+	Base
+	Name        string `gorm:"size:128" json:"name"`
+	Category    string `gorm:"size:64" json:"category"`
+	OS          string `gorm:"size:16" json:"os"` // linux | windows
+	Description string `gorm:"size:512" json:"description"`
+	Content     string `gorm:"type:text" json:"content"`
+	Params      string `gorm:"size:256" json:"params"` // comma-separated names
+	Timeout     int    `json:"timeout"`
+	UpdatedBy   string `gorm:"size:64" json:"updated_by"`
+}
+
+// ExecRecord is the history of a batch command / script run / file distribution.
+type ExecRecord struct {
+	Base
+	Kind       string `gorm:"size:16;index" json:"kind"` // command | script | file
+	Title      string `gorm:"size:256" json:"title"`
+	Command    string `gorm:"type:text" json:"command"`
+	UserID     uint   `json:"user_id"`
+	Username   string `gorm:"size:64" json:"username"`
+	Total      int    `json:"total"`
+	Failed     int    `json:"failed"`
+	Results    string `gorm:"type:text" json:"results,omitempty"` // JSON array
+	DurationMS int64  `json:"duration_ms"`
+}
+
+// APIToken is a personal access token for scripts and integrations
+// ("Authorization: Bearer cop_…"). Only the SHA-256 is stored.
+type APIToken struct {
+	Base
+	UserID     uint       `gorm:"index" json:"user_id"`
+	Username   string     `gorm:"size:64" json:"username"`
+	Name       string     `gorm:"size:64" json:"name"`
+	Prefix     string     `gorm:"size:16" json:"prefix"`
+	Hash       string     `gorm:"size:64;uniqueIndex" json:"-"`
+	ReadOnly   bool       `json:"read_only"`
+	AllowIPs   string     `gorm:"size:512" json:"allow_ips"` // CIDR list; empty = any
+	ExpiresAt  *time.Time `json:"expires_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+	LastUsedIP string     `gorm:"size:64" json:"last_used_ip"`
+}
+
+// AlertSilence is a maintenance window: matching alerts are recorded but no
+// notification is sent. Empty ServerIDs / RuleIDs mean "all".
+type AlertSilence struct {
+	Base
+	Reason    string    `gorm:"size:256" json:"reason"`
+	ServerIDs string    `gorm:"size:512" json:"server_ids"`
+	RuleIDs   string    `gorm:"size:256" json:"rule_ids"`
+	StartsAt  time.Time `json:"starts_at"`
+	EndsAt    time.Time `gorm:"index" json:"ends_at"`
+	CreatedBy string    `gorm:"size:64" json:"created_by"`
 }
 
 type NotifyChannel struct {
@@ -307,6 +389,6 @@ type Setting struct {
 
 func All() []any {
 	return []any{&User{}, &ServerGroup{}, &Server{}, &EnrollToken{}, &Application{}, &Credential{},
-		&Grant{}, &Session{}, &CommandLog{}, &AuditLog{}, &MetricPoint{}, &AlertRule{}, &AlertEvent{}, &NotifyChannel{},
+		&Grant{}, &Session{}, &CommandLog{}, &AuditLog{}, &MetricPoint{}, &AlertRule{}, &AlertEvent{}, &AlertSilence{}, &Script{}, &ExecRecord{}, &APIToken{}, &AccessRequest{}, &NotifyChannel{},
 		&CronTask{}, &CronRun{}, &Probe{}, &ProbeResult{}, &Setting{}}
 }

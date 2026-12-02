@@ -1,5 +1,5 @@
 <template>
-  <div class="page" style="max-width:720px">
+  <div class="page" style="max-width:900px">
     <n-card title="修改密码" size="small">
       <n-form label-placement="left" label-width="90">
         <n-form-item label="原密码"><n-input v-model:value="pw.old" type="password" show-password-on="click" /></n-form-item>
@@ -26,6 +26,7 @@
         </div>
       </template>
     </n-card>
+    <api-tokens style="margin-top:14px" />
   </div>
 </template>
 <script setup lang="ts">
@@ -35,6 +36,7 @@ import { NCard, NForm, NFormItem, NInput, NButton, NTag, NPopconfirm, useMessage
 import { post, get } from '../api/http'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../store'
+import ApiTokens from '../components/settings/ApiTokens.vue'
 const auth = useAuth(), msg = useMessage(), router = useRouter()
 const pw = reactive({ old: '', new: '' }), setup = ref<any>(null), qr = ref(''), otp = ref('')
 async function changePw() {
