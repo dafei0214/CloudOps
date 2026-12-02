@@ -18,6 +18,13 @@
         <n-form-item label=" "><n-input-group><n-input-group-label>Windows</n-input-group-label><n-input v-model:value="f.backup_dir_windows" class="mono" style="width:240px" /></n-input-group></n-form-item>
       </n-form>
     </n-card>
+    <n-card size="small" title="数据保留" class="sec">
+      <n-form label-placement="left" label-width="120">
+        <n-form-item label="审计日志"><n-input-number v-model:value="auditKeep" :min="0" :max="3650" style="width:160px" /><span class="muted" style="margin-left:8px">天（操作日志、命令记录、执行历史）；0 表示永久保留</span></n-form-item>
+        <n-form-item label="会话录像"><n-input-number v-model:value="recordKeep" :min="0" :max="3650" style="width:160px" /><span class="muted" style="margin-left:8px">天（SSH / RDP 录像文件）；0 表示永久保留</span></n-form-item>
+      </n-form>
+      <div class="muted" style="font-size:12px">每 6 小时清理一次超期数据。会话记录本身（谁在何时连接了哪台服务器）随审计日志保留；录像到期后只删除文件。等保等合规要求通常为日志保留 180 天以上。</div>
+    </n-card>
     <platform-backup v-model:hour="f.self_backup_hour" :keep="Number(f.self_backup_keep) || 7" class="sec" @update:keep="(v: string) => (f.self_backup_keep = v)" />
     <n-card size="small" title="控制台访问 IP 白名单" class="sec">
       <n-alert type="info" :bordered="false" style="margin-bottom:12px">
@@ -48,18 +55,20 @@ import PlatformBackup from '../components/settings/PlatformBackup.vue'
 import ApiTokens from '../components/settings/ApiTokens.vue'
 
 const msg = useMessage(), site = useSite()
-const f = reactive<any>({ site_name: '', ip_allowlist: '', backup_dir_linux: '', backup_dir_windows: '', timezone: '', self_backup_hour: '3', self_backup_keep: '7' })
+const f = reactive<any>({ site_name: '', ip_allowlist: '', backup_dir_linux: '', backup_dir_windows: '', timezone: '', self_backup_hour: '3', self_backup_keep: '7', audit_keep_days: '365', record_keep_days: '180' })
 const hostTZ = ref('')
 const tzOpts = computed(() => [{ label: `跟随平台服务器（${hostTZ.value}）`, value: '' },
   ...[['Asia/Shanghai', '北京时间'], ['Asia/Hong_Kong', '香港'], ['Asia/Singapore', '新加坡'], ['Asia/Tokyo', '东京'], ['Europe/London', '伦敦'],
     ['Europe/Berlin', '柏林'], ['America/New_York', '美国东部'], ['America/Chicago', '美国中部'], ['America/Los_Angeles', '美国西部'], ['UTC', '协调世界时']]
     .map(([v, n]) => ({ label: `${v}（${n}）`, value: v }))])
+const auditKeep = ref<number | null>(365), recordKeep = ref<number | null>(180)
 const sessionMin = ref<number | null>(null), uploadMax = ref(2048), defaultSession = ref(480), yourIP = ref(''), latest = ref<any>({}), saving = ref(false)
 async function load() {
   const r = await get('/api/settings')
   Object.assign(f, r.settings)
   sessionMin.value = r.settings.session_minutes ? Number(r.settings.session_minutes) : null
   uploadMax.value = Number(r.settings.upload_max_mb) || 2048
+  auditKeep.value = Number(r.settings.audit_keep_days ?? 365); recordKeep.value = Number(r.settings.record_keep_days ?? 180)
   defaultSession.value = r.default_session_minutes; yourIP.value = r.your_ip; hostTZ.value = r.host_timezone
   latest.value = await get('/api/agents/latest')
 }
@@ -71,7 +80,7 @@ function addMine() {
 async function save() {
   saving.value = true
   try {
-    await put('/api/settings', { ...f, session_minutes: sessionMin.value ? String(sessionMin.value) : '', upload_max_mb: String(uploadMax.value) })
+    await put('/api/settings', { ...f, session_minutes: sessionMin.value ? String(sessionMin.value) : '', upload_max_mb: String(uploadMax.value), audit_keep_days: String(auditKeep.value ?? 0), record_keep_days: String(recordKeep.value ?? 0) })
     msg.success('设置已保存'); site.load()
   } catch (e: any) { msg.error(e.message) } finally { saving.value = false }
 }

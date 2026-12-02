@@ -138,18 +138,77 @@ func (a *API) serverMetrics(w http.ResponseWriter, r *http.Request, c *auth.Clai
 	if dur == 0 {
 		dur = 24 * time.Hour
 	}
-	var pts []model.MetricPoint
-	a.db.Where("server_id = ? AND ts >= ?", id, time.Now().Add(-dur)).Order("ts").Find(&pts)
-	// downsample to <= 360 points
-	if n := len(pts); n > 360 {
-		step := n / 360
-		out := make([]model.MetricPoint, 0, 361)
-		for i := 0; i < n; i += step {
-			out = append(out, pts[i])
-		}
-		pts = out
+	pts, err := a.bucketMetrics(id, time.Now().Add(-dur), dur/360)
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
 	}
 	ok(w, map[string]any{"kind": "history", "points": pts})
+}
+
+// histPoint is one time bucket of stored metrics: averages, plus the CPU
+// peak so short spikes stay visible on long ranges.
+type histPoint struct {
+	TS      time.Time `json:"ts"`
+	CPU     float64   `json:"cpu"`
+	CPUMax  float64   `json:"cpu_max"`
+	Mem     float64   `json:"mem"`
+	Disk    float64   `json:"disk"`
+	Load1   float64   `json:"load1"`
+	NetIn   float64   `json:"net_in"`
+	NetOut  float64   `json:"net_out"`
+	TCPConn int       `json:"tcp_conn"`
+	n       int
+}
+
+// bucketMetrics streams the rows (no full slice in memory) and averages them
+// into fixed buckets of width step (at least the 30 s storage interval).
+func (a *API) bucketMetrics(id uint, since time.Time, step time.Duration) ([]histPoint, error) {
+	if step < 30*time.Second {
+		step = 30 * time.Second
+	}
+	rows, err := a.db.Model(&model.MetricPoint{}).Where("server_id = ? AND ts >= ?", id, since).Order("ts").Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []histPoint{}
+	var cur *histPoint
+	var curKey int64 = -1
+	tcp := 0
+	flush := func() {
+		if cur != nil && cur.n > 0 {
+			f := float64(cur.n)
+			cur.CPU, cur.Mem, cur.Disk, cur.Load1 = cur.CPU/f, cur.Mem/f, cur.Disk/f, cur.Load1/f
+			cur.NetIn, cur.NetOut, cur.TCPConn = cur.NetIn/f, cur.NetOut/f, tcp/cur.n
+			out = append(out, *cur)
+		}
+	}
+	for rows.Next() {
+		var p model.MetricPoint
+		if err := a.db.ScanRows(rows, &p); err != nil {
+			return nil, err
+		}
+		k := p.TS.Sub(since) / step
+		if int64(k) != curKey {
+			flush()
+			curKey, tcp = int64(k), 0
+			cur = &histPoint{TS: since.Add(time.Duration(k) * step)}
+		}
+		cur.n++
+		cur.CPU += p.CPU
+		cur.Mem += p.Mem
+		cur.Disk += p.Disk
+		cur.Load1 += p.Load1
+		cur.NetIn += p.NetIn
+		cur.NetOut += p.NetOut
+		tcp += p.TCPConn
+		if p.CPU > cur.CPUMax {
+			cur.CPUMax = p.CPU
+		}
+	}
+	flush()
+	return out, rows.Err()
 }
 
 func (a *API) dashboard(w http.ResponseWriter, r *http.Request, c *auth.Claims) {

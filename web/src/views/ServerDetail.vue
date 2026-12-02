@@ -173,7 +173,8 @@ const ts = (p: any) => range.value === 'live' ? p.ts * 1000 : new Date(p.ts).get
 const usageSeries = computed(() => {
   const L = range.value === 'live'
   return [
-    { name: 'CPU', data: points.value.map(p => [ts(p), p.cpu] as [number, number]) },
+    { name: L ? 'CPU' : 'CPU 平均', data: points.value.map(p => [ts(p), p.cpu] as [number, number]) },
+    ...(L ? [] : [{ name: 'CPU 峰值', data: points.value.map(p => [ts(p), p.cpu_max ?? p.cpu] as [number, number]) }]),
     { name: '内存', data: points.value.map(p => [ts(p), L ? (p.mem_total ? p.mem_used * 100 / p.mem_total : 0) : p.mem] as [number, number]) },
     { name: '磁盘', data: points.value.map(p => [ts(p), L ? Math.max(0, ...(p.disks || []).map((d: any) => d.pct)) : p.disk] as [number, number]) },
   ]

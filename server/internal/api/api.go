@@ -95,6 +95,7 @@ func New(cfg *config.Config, db *gorm.DB, v *vault.Vault, signer *auth.Signer, h
 	if a.set != nil {
 		go a.selfBackupLoop()
 		go a.accessExpiryLoop()
+		go a.retentionLoop()
 	}
 	a.routes()
 	return a

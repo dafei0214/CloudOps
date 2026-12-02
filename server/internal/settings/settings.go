@@ -27,6 +27,8 @@ const (
 	Timezone       = "timezone"         // IANA name for scheduled tasks; empty = platform host zone
 	SelfBackupHour = "self_backup_hour" // daily platform database backup hour 0-23; empty = off
 	SelfBackupKeep = "self_backup_keep" // number of platform backups to keep
+	AuditKeepDays  = "audit_keep_days"  // audit / command logs and execution history; 0 = forever
+	RecordKeepDays = "record_keep_days" // session recordings (SSH casts, RDP videos); 0 = forever
 )
 
 var defaults = map[string]string{
@@ -39,6 +41,8 @@ var defaults = map[string]string{
 	Timezone:       "",
 	SelfBackupHour: "3",
 	SelfBackupKeep: "7",
+	AuditKeepDays:  "365",
+	RecordKeepDays: "180",
 }
 
 type Store struct {
@@ -133,6 +137,14 @@ func Validate(m map[string]string) error {
 				if err != nil || n < 0 || n > 23 {
 					return errors.New("自动备份时间应为 0–23 点，留空表示关闭")
 				}
+			}
+		case AuditKeepDays, RecordKeepDays:
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 || n > 3650 {
+				return errors.New("保留天数应为 0–3650，0 表示永久保留")
+			}
+			if n > 0 && n < 30 {
+				return errors.New("保留天数至少 30 天（0 表示永久保留）")
 			}
 		case SelfBackupKeep:
 			n, err := strconv.Atoi(v)
